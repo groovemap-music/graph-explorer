@@ -70,7 +70,7 @@
       "id": "dompurify",
       "name": "DOMPurify",
       "package": "dompurify",
-      "version": "3.4.18",
+      "version": "3.5.0",
       "declared_license": "(MPL-2.0 OR Apache-2.0)",
       "selected_license": "Apache-2.0",
       "homepage": "https://github.com/cure53/DOMPurify",
@@ -79,14 +79,14 @@
         "path": "LICENSE",
         "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
       },
-      "license_destination": "licenses/dompurify-3.4.18-Apache-2.0.txt",
+      "license_destination": "licenses/dompurify-3.5.0-Apache-2.0.txt",
       "outputs": ["dompurify.mjs"]
     },
     {
       "id": "marked",
       "name": "Marked",
       "package": "marked",
-      "version": "18.2.1",
+      "version": "18.3.0",
       "declared_license": "MIT",
       "selected_license": "MIT",
       "homepage": "https://marked.js.org",
@@ -95,7 +95,7 @@
         "path": "LICENSE",
         "sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c"
       },
-      "license_destination": "licenses/marked-18.2.1-MIT.txt",
+      "license_destination": "licenses/marked-18.3.0-MIT.txt",
       "outputs": ["marked.mjs"]
     },
     {
