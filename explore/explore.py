@@ -72,6 +72,32 @@ _PROXY_DURATION_METRIC = "groovemap.explore.proxy.duration"
 # Matches the FastAPI route pattern declared below (and what instrument_fastapi_app's own
 # http.route attribute reports for it) verbatim, so both metrics agree on the templated value.
 _PROXY_ROUTE = "/api/{path:path}"
+# The metric records seconds, so the SDK's default boundaries (0, 5, 10, 25, ... meant for
+# milliseconds) would put every request faster than five seconds in one bucket. Up to 60 s these
+# match groovemap-runtime's duration histograms. The upper two cover requests that outlast the
+# 150 s proxy timeout budget and long SSE streams, which have no read timeout.
+_PROXY_DURATION_BUCKETS = (
+    0.0001,
+    0.00025,
+    0.0005,
+    0.001,
+    0.0025,
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.5,
+    5.0,
+    10.0,
+    30.0,
+    60.0,
+    150.0,
+    300.0,
+)
 _proxy_duration_histogram: Any | None = None
 
 
@@ -88,6 +114,7 @@ def _proxy_duration_instrument() -> Any:
             _PROXY_DURATION_METRIC,
             unit="s",
             description="Duration of a graph-explorer /api/* proxy request to catalog-api, including the full SSE stream.",
+            explicit_bucket_boundaries_advisory=list(_PROXY_DURATION_BUCKETS),
         )
     return _proxy_duration_histogram
 

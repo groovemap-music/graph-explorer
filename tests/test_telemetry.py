@@ -228,6 +228,25 @@ async def test_domain_proxy_duration_records_success_outcome(collector: Collecto
 
 
 @pytest.mark.asyncio
+async def test_domain_proxy_duration_uses_seconds_scale_buckets(collector: Collector) -> None:
+    """The histogram records seconds, so the SDK's default boundaries (0, 5, 10, 25, ... meant
+    for milliseconds) would put every request faster than five seconds in one bucket."""
+    client, _ = _buffered_client()
+    with patch.object(service, "_get_http_client", return_value=client), patch.object(service.time, "perf_counter", side_effect=[100.0, 100.03]):
+        await service.proxy_api("search", _request())
+
+    (point,) = collector.points(service._PROXY_DURATION_METRIC)
+    bounds = tuple(point.explicit_bounds)
+
+    # The same low and middle boundaries as groovemap-runtime's duration histograms, so the series line up.
+    assert bounds[:18] == (0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0)
+    # A proxied request can outlast 60 s: the buffered timeout is longer, and an SSE read has none.
+    assert bounds[-1] > service._PROXY_TIMEOUT_SECONDS
+    occupied = bounds.index(0.05)
+    assert list(point.bucket_counts) == [int(index == occupied) for index in range(len(bounds) + 1)]
+
+
+@pytest.mark.asyncio
 async def test_domain_proxy_duration_records_send_timeout(collector: Collector) -> None:
     client, _ = _buffered_client()
     client.send.side_effect = httpx.TimeoutException("timeout")
