@@ -97,6 +97,8 @@ graph-explorer emits metrics and traces through `groovemap-runtime`'s `common.te
 
 `groovemap.explore.proxy.duration` is this service's own domain metric. Unlike the outbound HTTP metric — which, because the proxy sends with `stream=True`, only covers the wait for response headers — it always covers the full duration of a proxied request, including a complete Server-Sent-Events stream.
 
+Its bucket boundaries are in seconds: 0.1 ms to 60 s, matching `groovemap-runtime`'s duration histograms, then 150 s and 300 s for slow upstream requests and long streams. A query that hard-codes an `le` value must use one of these. The boundaries are advisory, so a metrics view configured on the SDK overrides them.
+
 #### Runtime metrics
 
 `setup_telemetry()` installs the process view with no code in this repository: `process.cpu.time`, `process.cpu.utilization`, `process.memory.usage`, `process.memory.virtual`, `process.thread.count`, `process.open_file_descriptor.count`, `process.context_switches`, and `cpython.gc.collections`. No `system.*` host metric is collected; a host is scraped once by node-exporter.
