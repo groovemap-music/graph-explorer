@@ -142,9 +142,8 @@ running the journeys against the no-WebGL fallback, which has journeys of its ow
 
 ## Automation
 
-The thin CI caller pins `groovemap-music/automation` at
-`b80cccb7c514b0e394cbdfc90b386ac0877370fc` and the release caller pins it at
-`833cb464507678c38ab78bd4718ce697399463e9`. CI runs for pushes to `main`, ordinary and
+The thin CI and release callers both pin `groovemap-music/automation` at
+`9c0473aa7042f4cd78939d4a4e8254af879c501d`. CI runs for pushes to `main`, ordinary and
 Dependabot-authored pull requests, manual dispatches, and two weekly full/security schedules.
 Every pull request uses one required job graph; there is no actor-specific skip or reduced
 fallback. Hosted browser work remains split across `e2e-setup`, `e2e-instrument`, `e2e-run`, and
