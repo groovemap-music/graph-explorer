@@ -48,6 +48,7 @@ for required_input in (
     "e2e-matrix: true",
     "upload-codecov: true",
     "image-command: just image",
+    "artifact-paths: test-results/image-themes/",
     "CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}",
 ):
     assert required_input in ci
