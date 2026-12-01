@@ -2,7 +2,7 @@
 
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +27,30 @@ def workflow_jobs(text: str) -> set[str]:
     return set(re.findall(r"(?m)^  ([a-zA-Z0-9_-]+):\s*$", jobs))
 
 
+def explicit_repository_path(value: str) -> bool:
+    """Mirror reusable-ci's `explicit_path` rule for artifact-paths entries.
+
+    An entry must be a repository-relative path that normalization leaves unchanged:
+    no trailing slash, no `./` prefix, no `..` segment, no glob or separator characters.
+    """
+    if not value or value != value.strip():
+        return False
+    if any(character in value for character in "\r\n,\\*?[]{}"):
+        return False
+    if value.startswith("!"):
+        return False
+    path = PurePosixPath(value)
+    if path.is_absolute() or value.startswith("./") or ".." in path.parts:
+        return False
+    return path.as_posix() == value and value != "."
+
+
+# The reusable-ci contract is pinned behaviour, so check it against known inputs.
+assert explicit_repository_path("test-results/image-themes")
+for rejected in ("test-results/image-themes/", "./test-results/image-themes", "test-results/../x", "a//b", "a/./b", "/abs", "a/*", "."):
+    assert not explicit_repository_path(rejected), rejected
+
+
 ci = (ROOT / ".github/workflows/ci.yml").read_text()
 assert re.search(r"(?m)^  pull_request:\s*$", ci)
 assert 'cron: "0 1 * * 6"' in ci
@@ -48,10 +72,16 @@ for required_input in (
     "e2e-matrix: true",
     "upload-codecov: true",
     "image-command: just image",
-    "artifact-paths: test-results/image-themes/",
+    "artifact-paths: test-results/image-themes",
     "CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}",
 ):
     assert required_input in ci
+artifact_paths_values = re.findall(r"(?m)^      artifact-paths: (.+)$", ci)
+assert len(artifact_paths_values) == 1, "ci.yml must declare exactly one artifact-paths input"
+assert explicit_repository_path(artifact_paths_values[0].strip()), (
+    f"artifact-paths {artifact_paths_values[0]!r} changes under normalization; "
+    "reusable-ci requires an explicit repository-relative path (no trailing slash, ./ or ..)"
+)
 coverage_mapping_match = re.search(
     r"(?m)^      browser-coverage-mapping: >-\n(?P<body>(?:^        .*\n)+)",
     ci,
