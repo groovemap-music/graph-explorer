@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-AUTOMATION_REVISION = "9c0473aa7042f4cd78939d4a4e8254af879c501d"
+AUTOMATION_REVISION = "63ea12036e3200aaf25c4816499f921ceeb76ffb"
 CI_AUTOMATION_REVISION = "9c0473aa7042f4cd78939d4a4e8254af879c501d"
 PYTHON_LIBRARIES_REVISION = "c440b6f8c23850ab20eb2851d4603cb63a58ce91"
 DESIGN_REVISION = "46763e413dcd326a5b44e68a48b82bb9278b67eb"
@@ -110,8 +110,10 @@ for required_input in (
     "repository-name: graph-explorer",
     "release-command: just release-dry-run",
     "publish-image: true",
+    "prepare-image-command: just prepare-runtime-wheel",
 ):
     assert required_input in release
+assert re.findall(r"(?m)^      platforms: (.+)$", release) == ["linux/amd64,linux/arm64"]
 assert "secrets: inherit" not in release
 for marker in (
     "requires-private-library",

@@ -11,7 +11,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@9c0473aa7042f4cd78939d4a4e8254af879c501d"
 E2E_MATRIX_INPUT = "      e2e-matrix: true\n"
-RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@9c0473aa7042f4cd78939d4a4e8254af879c501d"
+PLATFORMS_INPUT = "      platforms: linux/amd64,linux/arm64\n"
+RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@63ea12036e3200aaf25c4816499f921ceeb76ffb"
 
 
 @pytest.mark.parametrize(
@@ -27,9 +28,17 @@ RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.
         (
             "release.yml",
             RELEASE_TARGET,
-            RELEASE_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "833cb464507678c38ab78bd4718ce697399463e9"),
+            RELEASE_TARGET.replace("63ea12036e3200aaf25c4816499f921ceeb76ffb", "833cb464507678c38ab78bd4718ce697399463e9"),
             False,
         ),
+        (
+            "release.yml",
+            RELEASE_TARGET,
+            RELEASE_TARGET.replace("63ea12036e3200aaf25c4816499f921ceeb76ffb", "9c0473aa7042f4cd78939d4a4e8254af879c501d"),
+            False,
+        ),
+        ("release.yml", PLATFORMS_INPUT, "", False),
+        ("release.yml", PLATFORMS_INPUT, "      platforms: linux/amd64\n", False),
     ],
     ids=[
         "current-ci",
@@ -40,6 +49,9 @@ RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.
         "matrix-opt-in-removed",
         "unchanged-release",
         "altered-release",
+        "previous-release",
+        "platforms-removed",
+        "amd64-only-release",
     ],
 )
 def test_actual_checker_enforces_independent_workflow_pins(tmp_path: Path, workflow: str, target: str, replacement: str, *, accepted: bool) -> None:
