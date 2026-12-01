@@ -27,7 +27,7 @@ jobs:
       package-command: just build
       install-command: just install-check
       image-command: just image
-      artifact-paths: test-results/image-themes/
+      artifact-paths: test-results/image-themes
       e2e-setup-command: just e2e-setup
       e2e-instrument-command: just e2e-instrument
       e2e-command: just e2e-run
