@@ -17,7 +17,7 @@ COPY scripts/build-web-assets.sh ./scripts/build-web-assets.sh
 RUN npm --prefix explore run build:web
 
 FROM ${PYTHON_IMAGE} AS builder
-RUN pip install --no-cache-dir uv==0.12.5
+RUN pip install --no-cache-dir uv==0.13.7
 WORKDIR /app
 COPY .build/runtime/*.whl /wheels/
 COPY pyproject.toml README.md LICENSE NOTICE COMMERCIAL-LICENSING.md BRAND-NOTICE.md ./

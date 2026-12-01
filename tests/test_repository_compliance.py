@@ -9,25 +9,25 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@b80cccb7c514b0e394cbdfc90b386ac0877370fc"
+CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@9c0473aa7042f4cd78939d4a4e8254af879c501d"
 E2E_MATRIX_INPUT = "      e2e-matrix: true\n"
-RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@833cb464507678c38ab78bd4718ce697399463e9"
+RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@9c0473aa7042f4cd78939d4a4e8254af879c501d"
 
 
 @pytest.mark.parametrize(
     ("workflow", "target", "replacement", "accepted"),
     [
         ("ci.yml", CI_TARGET, CI_TARGET, True),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("b80cccb7c514b0e394cbdfc90b386ac0877370fc", "833cb464507678c38ab78bd4718ce697399463e9"), False),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("b80cccb7c514b0e394cbdfc90b386ac0877370fc", "dbf22ed83d486e9484fc8c6385c7c3e5995700e4"), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "b80cccb7c514b0e394cbdfc90b386ac0877370fc"), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "dbf22ed83d486e9484fc8c6385c7c3e5995700e4"), False),
         ("ci.yml", CI_TARGET, CI_TARGET.replace("groovemap-music/automation", "foreign/automation"), False),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("b80cccb7c514b0e394cbdfc90b386ac0877370fc", "0" * 40), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "0" * 40), False),
         ("ci.yml", E2E_MATRIX_INPUT, "", False),
         ("release.yml", RELEASE_TARGET, RELEASE_TARGET, True),
         (
             "release.yml",
             RELEASE_TARGET,
-            RELEASE_TARGET.replace("833cb464507678c38ab78bd4718ce697399463e9", "b80cccb7c514b0e394cbdfc90b386ac0877370fc"),
+            RELEASE_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "833cb464507678c38ab78bd4718ce697399463e9"),
             False,
         ),
     ],
