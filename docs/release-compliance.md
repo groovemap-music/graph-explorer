@@ -142,8 +142,15 @@ running the journeys against the no-WebGL fallback, which has journeys of its ow
 
 ## Automation
 
-The thin CI and release callers both pin `groovemap-music/automation` at
-`9c0473aa7042f4cd78939d4a4e8254af879c501d`. CI runs for pushes to `main`, ordinary and
+The thin CI and release callers pin `groovemap-music/automation` independently: CI at
+`9c0473aa7042f4cd78939d4a4e8254af879c501d`, and the tag release at
+`63ea12036e3200aaf25c4816499f921ceeb76ffb`, the revision that provides the `platforms` input. The release
+caller sets `platforms: linux/amd64,linux/arm64`, so a version tag publishes one multi-platform
+image index: each platform builds on a native runner (`ubuntu-24.04-arm` for arm64, with no
+emulation) and is attested, as is the index. Those native image jobs run only `just setup` and
+`just prepare-runtime-wheel` before the Docker build, not the release command, so every input the
+Dockerfile copies must come from tracked source, from the Docker build itself, or from
+`just prepare-runtime-wheel`. CI runs for pushes to `main`, ordinary and
 Dependabot-authored pull requests, manual dispatches, and two weekly full/security schedules.
 Every pull request uses one required job graph; there is no actor-specific skip or reduced
 fallback. Hosted browser work remains split across `e2e-setup`, `e2e-instrument`, `e2e-run`, and
