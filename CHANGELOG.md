@@ -3,6 +3,21 @@
 All notable changes to this repository will be recorded here by Commitizen from
 Conventional Commits.
 
+## v0.9.0 (2026-12-01)
+
+### Release notes
+
+This release publishes a linux/amd64 and linux/arm64 image as one multi-platform image index, and the index itself is attested. Operators should pin the image index digest rather than a per-platform digest, so that each host pulls the right platform from the same verified index.
+
+### Fix
+
+- **ci**: drop trailing slash from artifact-paths for reusable-ci
+- **image**: keep buildx discoverable in the isolated docker config
+- **deps**: synchronize updated vendor license records
+- **telemetry**: give the proxy duration histogram seconds-scale buckets
+- **ci**: synchronize vendor manifest and scope build-tool advisory (#51)
+- **ci**: synchronize vendor manifest and scope build-tool advisory
+
 ## v0.8.1 (2026-11-10)
 
 ### Release notes

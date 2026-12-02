@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@9c0473aa7042f4cd78939d4a4e8254af879c501d"
 E2E_MATRIX_INPUT = "      e2e-matrix: true\n"
 PLATFORMS_INPUT = "      platforms: linux/amd64,linux/arm64\n"
-RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@63ea12036e3200aaf25c4816499f921ceeb76ffb"
+RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@d55ef787d397054b781473162aa6d475a9f376d9"
 
 
 @pytest.mark.parametrize(
@@ -28,13 +28,13 @@ RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.
         (
             "release.yml",
             RELEASE_TARGET,
-            RELEASE_TARGET.replace("63ea12036e3200aaf25c4816499f921ceeb76ffb", "833cb464507678c38ab78bd4718ce697399463e9"),
+            RELEASE_TARGET.replace("d55ef787d397054b781473162aa6d475a9f376d9", "833cb464507678c38ab78bd4718ce697399463e9"),
             False,
         ),
         (
             "release.yml",
             RELEASE_TARGET,
-            RELEASE_TARGET.replace("63ea12036e3200aaf25c4816499f921ceeb76ffb", "9c0473aa7042f4cd78939d4a4e8254af879c501d"),
+            RELEASE_TARGET.replace("d55ef787d397054b781473162aa6d475a9f376d9", "9c0473aa7042f4cd78939d4a4e8254af879c501d"),
             False,
         ),
         ("release.yml", PLATFORMS_INPUT, "", False),
