@@ -20,6 +20,7 @@ flowchart TD
 ## Local gates
 
 - `just check` composes the lockfile-backed Ruff checks, contracts, brand and repository policy,
+  publication hygiene (the `hygiene` extension, from the automation revision pinned in `ci.yml`),
   the narrow `secret-scan` recipe, type checks, Python and JavaScript tests, deterministic web
   assets, wheel/vendor evidence, installed-wheel smoke tests, dependency-license policy, release
   artifacts, and the non-mutating version preview. A private Node prerequisite performs one
@@ -142,9 +143,9 @@ running the journeys against the no-WebGL fallback, which has journeys of its ow
 
 ## Automation
 
-The thin CI and release callers pin `groovemap-music/automation` independently: CI at
-`9c0473aa7042f4cd78939d4a4e8254af879c501d`, and the tag release at
-`d55ef787d397054b781473162aa6d475a9f376d9`, the revision that provides the `platforms` input and attests the image index. The release
+The thin CI and release callers pin `groovemap-music/automation` independently, both at
+`233a6a1d2c29f8c8fe6a7c36b19dc385936a044c`. That revision provides the `platforms` input, attests the
+image index, and annotates the index with the platform images' description labels. The release
 caller sets `platforms: linux/amd64,linux/arm64`, so a version tag publishes one multi-platform
 image index: each platform builds on a native runner (`ubuntu-24.04-arm` for arm64, with no
 emulation) and is attested, as is the index. Those native image jobs run only `just setup` and

@@ -9,32 +9,32 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@9c0473aa7042f4cd78939d4a4e8254af879c501d"
+CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
 E2E_MATRIX_INPUT = "      e2e-matrix: true\n"
 PLATFORMS_INPUT = "      platforms: linux/amd64,linux/arm64\n"
-RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@d55ef787d397054b781473162aa6d475a9f376d9"
+RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
 
 
 @pytest.mark.parametrize(
     ("workflow", "target", "replacement", "accepted"),
     [
         ("ci.yml", CI_TARGET, CI_TARGET, True),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "b80cccb7c514b0e394cbdfc90b386ac0877370fc"), False),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "dbf22ed83d486e9484fc8c6385c7c3e5995700e4"), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "b80cccb7c514b0e394cbdfc90b386ac0877370fc"), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "dbf22ed83d486e9484fc8c6385c7c3e5995700e4"), False),
         ("ci.yml", CI_TARGET, CI_TARGET.replace("groovemap-music/automation", "foreign/automation"), False),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("9c0473aa7042f4cd78939d4a4e8254af879c501d", "0" * 40), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "0" * 40), False),
         ("ci.yml", E2E_MATRIX_INPUT, "", False),
         ("release.yml", RELEASE_TARGET, RELEASE_TARGET, True),
         (
             "release.yml",
             RELEASE_TARGET,
-            RELEASE_TARGET.replace("d55ef787d397054b781473162aa6d475a9f376d9", "833cb464507678c38ab78bd4718ce697399463e9"),
+            RELEASE_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "833cb464507678c38ab78bd4718ce697399463e9"),
             False,
         ),
         (
             "release.yml",
             RELEASE_TARGET,
-            RELEASE_TARGET.replace("d55ef787d397054b781473162aa6d475a9f376d9", "9c0473aa7042f4cd78939d4a4e8254af879c501d"),
+            RELEASE_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "d55ef787d397054b781473162aa6d475a9f376d9"),
             False,
         ),
         ("release.yml", PLATFORMS_INPUT, "", False),
