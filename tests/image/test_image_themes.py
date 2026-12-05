@@ -3,7 +3,9 @@
 The source-level browser tests serve the working tree, so they cannot see a published image that
 still carries an older theme (v0.2.2 served the Deep Space navy/cyan theme after brass/oxblood
 landed in 8fc32cf). This module runs the image itself, loads it in headless Chromium under both
-prefers-color-scheme values, and asserts the computed design tokens the page really resolved.
+prefers-color-scheme values, and asserts the computed design tokens the page really resolved and
+that its stylesheets, scripts and fonts loaded. The page's requests are relayed (see relay.py) so a
+change to the host's network interfaces cannot abort them.
 
 GRAPH_EXPLORER_IMAGE selects the image under test (default graph-explorer:local, the `just image`
 tag); GRAPH_EXPLORER_PLATFORM adds --platform for an image of another architecture. The same assertions run against any image, so pointing them at a published tag is the
@@ -28,9 +30,11 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from tests.image.relay import relay_origin
+
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 
 pytestmark = pytest.mark.image
@@ -206,6 +210,23 @@ PAGE_STATE_JS = """() => ({
 })"""
 
 
+# Load every declared face, used on this screen or not, and name the ones that cannot be loaded.
+BROKEN_FONTS_JS = """async () => {
+    const faces = [...document.fonts];
+    await Promise.allSettled(faces.map((face) => face.load()));
+    return {total: faces.length, broken: faces.filter((face) => face.status !== 'loaded').map((face) => face.family + ' ' + face.weight)};
+}"""
+
+ASSET_TYPES = {"document", "stylesheet", "script", "font"}
+
+
+def _assert_assets_loaded(page: Page, events: dict) -> None:
+    fonts = page.evaluate(BROKEN_FONTS_JS)
+    assert fonts["total"], f"{IMAGE}: the page declares no font faces"
+    assert not fonts["broken"], f"{IMAGE}: font faces failed to load: {fonts['broken']}; responses: {events['bad_assets']}"
+    assert not events["bad_assets"], f"{IMAGE}: assets failed to load: {events['bad_assets']}"
+
+
 TIMEOUT_SUMMARY_LIMIT = 4096
 
 
@@ -251,11 +272,26 @@ def _write_timeout_diagnostics(page: Page, events: dict, url: str, scheme: str) 
     return report_path, summary
 
 
-def _load(browser: object, url: str, scheme: str) -> tuple[Page, dict]:
+def _load(browser: object, url: str, scheme: str, prepare: Callable[[Page], object] | None = None) -> tuple[Page, dict]:
     context = browser.new_context(color_scheme=scheme, viewport={"width": 1280, "height": 900})  # type: ignore[attr-defined]
+    relay_origin(context, url)
     page = context.new_page()
+    if prepare:
+        prepare(page)
     # Listeners go on before navigation, so the events of the first load are kept.
-    events: dict[str, list] = {"responses": [], "failed_requests": [], "console": [], "page_errors": []}
+    events: dict[str, list] = {"responses": [], "failed_requests": [], "console": [], "page_errors": [], "bad_assets": []}
+    page.on(
+        "response",
+        lambda response: (
+            events["bad_assets"].append(f"{response.status} {response.url}")
+            if response.status >= 400 and response.request.resource_type in ASSET_TYPES
+            else None
+        ),
+    )
+    page.on(
+        "requestfailed",
+        lambda request: events["bad_assets"].append(f"{request.failure} {request.url}") if request.resource_type in ASSET_TYPES else None,
+    )
     page.on("response", lambda response: events["responses"].append({"url": response.url, "status": response.status}))
     page.on("requestfailed", lambda request: events["failed_requests"].append({"url": request.url, "failure": request.failure}))
     page.on(
@@ -272,6 +308,7 @@ def _load(browser: object, url: str, scheme: str) -> tuple[Page, dict]:
         raise AssertionError(f"the theme token never resolved\n{summary}\nfull report: {report_path}") from error
     SCREENSHOTS.mkdir(parents=True, exist_ok=True)
     label = re.sub(r"[^A-Za-z0-9_.-]+", "_", IMAGE)
+    _assert_assets_loaded(page, events)
     page.screenshot(path=str(SCREENSHOTS / f"{label}-{scheme}.png"))
     return page, page.evaluate(COLLECT_CUSTOM_PROPERTIES)
 
@@ -297,3 +334,10 @@ def test_image_has_no_previous_theme_values(headless_chromium: object, image_url
     assert not leaked, f"{IMAGE} {scheme}: custom properties carrying pre-brass Deep Space / Lagoon / Mint values: {leaked}"
     assert not [token for token in PREVIOUS_THEME_TOKENS if token in values], f"{IMAGE} {scheme}: previous-theme brand tokens are still defined"
     page.context.close()
+
+
+def test_image_check_fails_when_fonts_cannot_load(headless_chromium: object, image_url: str) -> None:
+    """The relay and the check must not hide fonts the image does not serve."""
+    with pytest.raises(AssertionError, match="font faces failed to load"):
+        # A page route takes precedence over the context's relay.
+        _load(headless_chromium, image_url, "light", prepare=lambda page: page.route("**/*.woff2", lambda route: route.fulfill(status=404)))
