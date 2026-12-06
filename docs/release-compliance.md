@@ -38,6 +38,10 @@ flowchart TD
   the canonical brass (dark) and oxblood (light) tokens with none of the Deep Space, Lagoon, or
   Mint values. Source-level browser tests serve the working tree and cannot see a stale image;
   this one reads the packaged one. Screenshots are written to `test-results/image-themes/`.
+  Every declared font face and every stylesheet and script must also load. The page's requests are
+  relayed outside Chromium's network stack, because a host interface change (a Docker veth or
+  network appearing) otherwise aborts them with `net::ERR_NETWORK_CHANGED`; on Linux the recipe
+  proves this by creating a Docker network during a page load.
 - `just image-themes-negative` runs the same assertions against the published
   `ghcr.io/groovemap-music/graph-explorer:v0.2.2` image (linux/amd64, still the Deep Space theme)
   and fails unless they fail, which proves the check detects a stale theme. It needs registry
