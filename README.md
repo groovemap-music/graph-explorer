@@ -61,12 +61,13 @@ just check
 
 The repository interface is:
 
-- `just setup` — install locked Python and Node environments.
+- `just setup` — fetch the publication-hygiene script at the pinned automation revision and install locked Python and Node environments.
 - `just web-build` — generate `tailwind.css` and the vendor tree, and check the vendor licenses.
 - `just check` — run the authoritative pre-merge gate.
 - `just test` / `just js-test` — run Python proxy and JavaScript unit suites.
 - `just coverage` — produce Python and JavaScript coverage reports.
 - `just secret-scan` — scan Git history and the working tree without running unrelated checks.
+- `just hygiene --base origin/main` — run CI's publication-hygiene check (bytecode and home-path leaks) locally; `check` runs it offline.
 - `just e2e-setup` / `just e2e` — install and run the Chromium, Firefox, WebKit, iPhone, and iPad browser matrix against the self-contained mock Catalog API, retaining coverage and failure artifacts.
 - `just build` — generate CSS and build the wheel/source distribution.
 - `just image` — build and inspect the non-root production image.

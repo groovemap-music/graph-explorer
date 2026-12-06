@@ -6,8 +6,8 @@ from pathlib import Path, PurePosixPath
 
 
 ROOT = Path(__file__).resolve().parents[1]
-AUTOMATION_REVISION = "d55ef787d397054b781473162aa6d475a9f376d9"
-CI_AUTOMATION_REVISION = "9c0473aa7042f4cd78939d4a4e8254af879c501d"
+AUTOMATION_REVISION = "233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
+CI_AUTOMATION_REVISION = "233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
 PYTHON_LIBRARIES_REVISION = "c440b6f8c23850ab20eb2851d4603cb63a58ce91"
 DESIGN_REVISION = "46763e413dcd326a5b44e68a48b82bb9278b67eb"
 E2E_PROJECTS = {"chromium", "firefox", "webkit", "iphone", "ipad"}
@@ -123,7 +123,7 @@ assert not re.search(r"(?m)^[ \t]*python\b", justfile), (
     "Justfile recipes must invoke `uv run python`, not a bare `python` that may be absent from PATH"
 )
 
-source_check = justfile.split("source-check:\n", 1)[1].split("\n\n", 1)[0]
+source_check = justfile.split("source-check:", 1)[1].split("\n\n", 1)[0]
 assert "npm " not in source_check
 assert "build:web" not in source_check
 assert "gitleaks" not in source_check
