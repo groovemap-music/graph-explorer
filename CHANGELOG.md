@@ -3,6 +3,16 @@
 All notable changes to this repository will be recorded here by Commitizen from
 Conventional Commits.
 
+## v0.9.1 (2026-12-07)
+
+### Release notes
+
+This is a maintenance release with no change to the app's behaviour for visitors. The explore frontend picks up updated Plotly, Alpine.js, DOMPurify, marked and Material Symbols packages, and the Python dependencies receive their pip-version group updates. The image theme check no longer fails when a host network change interrupts the page it is testing. The image is published as a linux/amd64 and linux/arm64 image index, which is attested. Operators should pin the image index digest rather than a per-platform digest, so that each host pulls the right platform from the same verified index.
+
+### Fix
+
+- **image-themes**: keep host network changes from aborting the page under test
+
 ## v0.9.0 (2026-12-01)
 
 ### Release notes
