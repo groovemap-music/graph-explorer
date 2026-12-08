@@ -3338,7 +3338,8 @@ select option {
  * readable over whichever pane the sign-out landed on.
  * ────────────────────────────────────────────────────────────────────────── */
 
-.erasure-receipt-banner {
+.erasure-receipt-banner,
+.app-notice-banner {
     position: fixed;
     top: 5rem;
     left: 50%;
@@ -3354,10 +3355,17 @@ select option {
     color: var(--text-high);
 }
 
-.erasure-receipt-heading {
+.erasure-receipt-heading,
+.app-notice-heading {
     font-size: 0.9375rem;
     font-weight: 600;
     margin-bottom: 0.75rem;
+}
+
+.app-notice-message {
+    font-size: 0.875rem;
+    color: var(--text-mid);
+    overflow-wrap: anywhere;
 }
 
 .erasure-receipt-note {
@@ -3366,7 +3374,8 @@ select option {
     margin-top: 0.75rem;
 }
 
-.erasure-receipt-dismiss {
+.erasure-receipt-dismiss,
+.app-notice-dismiss {
     margin-top: 0.75rem;
     padding: 0.375rem 0.875rem;
     font-size: 0.8125rem;
@@ -3377,7 +3386,8 @@ select option {
     cursor: pointer;
 }
 
-.erasure-receipt-dismiss:hover {
+.erasure-receipt-dismiss:hover,
+.app-notice-dismiss:hover {
     color: var(--text-high);
     border-color: var(--text-mid);
 }

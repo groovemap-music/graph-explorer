@@ -43,6 +43,7 @@ class UserPanes {
             document.getElementById(id)?.classList.remove('active');
         }
         document.getElementById('navGaps')?.classList.add('hidden');
+        this.clearDiscogsNotice();
     }
 
     _isCurrentOwnerRequest(token, generation) {
@@ -502,15 +503,90 @@ class UserPanes {
     // Discogs OAuth flow
     // ------------------------------------------------------------------ //
 
+    /**
+     * The message to show for a failed Discogs authorize/verify call.
+     *
+     * The API's own `detail` is the message whenever it sent one: it already
+     * says what went wrong and whether retrying can help ("not configured",
+     * "temporarily unavailable; please try again shortly"). The fallback for a
+     * response without one only suggests retrying when retrying can help: no
+     * response at all, or a 5xx. A 4xx will fail the same way again.
+     * @param {'authorize'|'verify'} step
+     * @param {{status?: number, detail?: string|null}|null} result
+     * @returns {string}
+     */
+    static discogsFailureMessage(step, result) {
+        if (typeof result?.detail === 'string' && result.detail.trim()) return result.detail.trim();
+        const what = step === 'verify'
+            ? 'Discogs verification failed'
+            : 'Could not start Discogs authorization';
+        const status = Number(result?.status) || 0;
+        if (status === 0) {
+            return `${what}: the server could not be reached. Check your connection and try again.`;
+        }
+        if (status >= 500) {
+            return `${what}: the server had a problem (HTTP ${status}). Please try again in a moment.`;
+        }
+        if (status === 401) {
+            return `${what}: your session is no longer valid (HTTP 401). Sign in again, then reconnect Discogs.`;
+        }
+        if (status >= 400) {
+            return `${what}: the server rejected the request (HTTP ${status}). Start the Discogs connection again from the user menu.`;
+        }
+        return `${what}: the server sent an unexpected response (HTTP ${status}). Start the Discogs connection again from the user menu.`;
+    }
+
+    /**
+     * Show a Discogs connect failure in the page-level notice banner, which
+     * sits outside every pane so it is visible wherever the user menu was
+     * used. Text only: the server's detail is never parsed as HTML.
+     * @param {string} message
+     */
+    showDiscogsNotice(message) {
+        const banner = document.getElementById('discogsNoticeBanner');
+        if (!banner) {
+            window.alert(message);
+            return;
+        }
+        banner.replaceChildren();
+
+        const heading = document.createElement('p');
+        heading.className = 'app-notice-heading';
+        heading.textContent = 'Discogs is not connected';
+
+        const body = document.createElement('p');
+        body.className = 'app-notice-message';
+        body.textContent = message;
+
+        const dismiss = document.createElement('button');
+        dismiss.type = 'button';
+        dismiss.className = 'app-notice-dismiss';
+        dismiss.setAttribute('aria-label', 'Dismiss the Discogs notice');
+        dismiss.textContent = 'Dismiss';
+        dismiss.addEventListener('click', () => this.clearDiscogsNotice());
+
+        banner.append(heading, body, dismiss);
+        banner.hidden = false;
+    }
+
+    clearDiscogsNotice() {
+        const banner = document.getElementById('discogsNoticeBanner');
+        if (!banner) return;
+        banner.replaceChildren();
+        banner.hidden = true;
+    }
+
     async startDiscogsOAuth() {
         const token = window.authManager.getToken();
         if (!token) return;
         const ownerGeneration = this._ownerGeneration;
 
-        const data = await window.apiClient.authorizeDiscogs(token);
+        this.clearDiscogsNotice();
+        const result = await window.apiClient.authorizeDiscogs(token);
         if (!this._isCurrentOwnerRequest(token, ownerGeneration)) return;
+        const data = result?.ok ? result.data : null;
         if (!data || !data.authorize_url) {
-            alert('Could not start Discogs authorization. Please try again.');
+            this.showDiscogsNotice(UserPanes.discogsFailureMessage('authorize', result));
             return;
         }
 
@@ -553,9 +629,9 @@ class UserPanes {
 
             if (data.error) {
                 this._discogsOAuthState = null;
-                alert(data.error === 'denied'
+                this.showDiscogsNotice(data.error === 'denied'
                     ? 'Discogs authorization was cancelled.'
-                    : 'Discogs authorization failed. Please try again.');
+                    : 'Discogs did not complete the authorization. Start the Discogs connection again from the user menu.');
                 return;
             }
 
@@ -567,9 +643,9 @@ class UserPanes {
 
             const result = await window.apiClient.verifyDiscogs(token, data.oauth_token, data.oauth_verifier);
             if (!this._isCurrentOwnerRequest(token, ownerGeneration)) return;
-            if (!result || !result.connected) {
+            if (!result?.ok || !result.data?.connected) {
                 this._discogsOAuthState = null;
-                alert('Discogs verification failed. Please try again.');
+                this.showDiscogsNotice(UserPanes.discogsFailureMessage('verify', result));
                 return;
             }
 
@@ -606,8 +682,11 @@ class UserPanes {
         if (!this._isCurrentOwnerRequest(token, ownerGeneration)) return;
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Connect'; }
 
-        if (!result || !result.connected) {
-            if (errorEl) { errorEl.textContent = 'Verification failed. Please check the code and try again.'; errorEl.classList.remove('hidden'); }
+        if (!result?.ok || !result.data?.connected) {
+            if (errorEl) {
+                errorEl.textContent = UserPanes.discogsFailureMessage('verify', result);
+                errorEl.classList.remove('hidden');
+            }
             return;
         }
 

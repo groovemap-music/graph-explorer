@@ -663,6 +663,15 @@ body {
     <div id="erasureReceiptBanner" class="erasure-receipt-banner" role="status" aria-live="polite" hidden></div>
 
     <!-- ============================================================
+         Discogs connect notice
+         Connect Discogs lives in the user menu, which is reachable from
+         every pane, so its failure notice sits outside every pane too.
+         user-panes.js fills it with the API's reason as text and its
+         dismiss control empties it.
+         ============================================================ -->
+    <div id="discogsNoticeBanner" class="app-notice-banner" role="alert" hidden></div>
+
+    <!-- ============================================================
          Main content
          ============================================================ -->
     <div class="main-content">
