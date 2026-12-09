@@ -440,26 +440,54 @@ class ApiClient {
 
     // --- Discogs OAuth ---
 
+    /**
+     * Start the Discogs OAuth flow.
+     *
+     * Never collapses a failure to null: the caller needs the HTTP status and
+     * the API's own `detail` to tell the collector why connecting failed
+     * (credentials not configured, Valkey unavailable, Discogs unreachable...).
+     * @returns {Promise<DiscogsOAuthResult>}
+     */
     async authorizeDiscogs(token) {
-        if (!token) return null;
-        const response = await this._transport.fetch('/api/oauth/authorize/discogs', {
+        if (!token) return { ok: false, status: 0, data: null, detail: null };
+        return this._discogsOAuthRequest('/api/oauth/authorize/discogs', {
             headers: { 'Authorization': `Bearer ${token}` },
         });
-        this._checkAuthResponse(response);
-        if (!response.ok) return null;
-        return this._transport.readJson(response);
     }
 
+    /**
+     * Exchange the Discogs verifier for an access token.
+     * @returns {Promise<DiscogsOAuthResult>} `data` is `{connected, ...}` on success
+     */
     async verifyDiscogs(token, state, oauthVerifier) {
-        if (!token) return null;
-        const response = await this._transport.fetch('/api/oauth/verify/discogs', {
+        if (!token) return { ok: false, status: 0, data: null, detail: null };
+        return this._discogsOAuthRequest('/api/oauth/verify/discogs', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
             body: JSON.stringify({ state, oauth_verifier: oauthVerifier }),
         });
+    }
+
+    /**
+     * @typedef {object} DiscogsOAuthResult
+     * @property {boolean} ok - true for a 2xx response
+     * @property {number} status - HTTP status, or 0 when the request never got a response
+     * @property {object|null} data - the parsed JSON body of a 2xx response
+     * @property {string|null} detail - the API's `detail` string on failure, when it sent one
+     */
+    async _discogsOAuthRequest(resource, options) {
+        let response;
+        try {
+            response = await this._transport.fetch(resource, options);
+        } catch {
+            return { ok: false, status: 0, data: null, detail: null };
+        }
         this._checkAuthResponse(response);
-        if (!response.ok) return null;
-        return this._transport.readJson(response);
+        let body = null;
+        try { body = await this._transport.readJson(response); } catch { /* non-JSON body */ }
+        if (response.ok) return { ok: true, status: response.status, data: body, detail: null };
+        const detail = typeof body?.detail === 'string' && body.detail.trim() ? body.detail.trim() : null;
+        return { ok: false, status: response.status, data: null, detail };
     }
 
     async getDiscogsStatus(token) {

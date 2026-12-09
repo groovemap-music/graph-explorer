@@ -29,6 +29,7 @@ function setupUserPanesDOM() {
         'navGaps',
         'syncBtn',
         'discogsVerifierInput', 'discogsVerifierError', 'discogsVerifierSubmit',
+        'discogsNoticeBanner',
     ];
 
     ids.forEach(id => {
@@ -42,6 +43,19 @@ function setupUserPanesDOM() {
     const link = document.createElement('a');
     link.className = 'nav-link';
     navGaps.appendChild(link);
+}
+
+/** A successful authorizeDiscogs/verifyDiscogs result. */
+const okResult = (data) => ({ ok: true, status: 200, data, detail: null });
+
+/** A failed authorizeDiscogs/verifyDiscogs result, as ApiClient reports it. */
+const failResult = (status, detail = null) => ({ ok: false, status, data: null, detail });
+
+/** Text of the page-level Discogs notice, or null while it is hidden. */
+function discogsNoticeText() {
+    const banner = document.getElementById('discogsNoticeBanner');
+    if (!banner || banner.hidden) return null;
+    return banner.querySelector('.app-notice-message')?.textContent ?? null;
 }
 
 describe('UserPanes', () => {
@@ -1031,9 +1045,9 @@ describe('UserPanes', () => {
         });
 
         it('should call authorizeDiscogs with token', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'abc', callback_mode: 'oob',
-            });
+            }));
             const origOpen = window.open;
             window.open = vi.fn();
             await userPanes.startDiscogsOAuth();
@@ -1042,47 +1056,148 @@ describe('UserPanes', () => {
         });
 
         it('should store OAuth state', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'test-state', callback_mode: 'oob',
-            });
+            }));
             window.open = vi.fn();
             await userPanes.startDiscogsOAuth();
             expect(userPanes._discogsOAuthState).toBe('test-state');
         });
 
-        it('should alert when API returns null', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue(null);
+        it('should show a retryable notice, not an alert, when there was no response', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(failResult(0));
             window.alert = vi.fn();
             await userPanes.startDiscogsOAuth();
-            expect(window.alert).toHaveBeenCalled();
+            expect(window.alert).not.toHaveBeenCalled();
+            expect(discogsNoticeText()).toMatch(/could not be reached.*try again/i);
+            expect(userPanes._discogsOAuthState).toBeNull();
+        });
+
+        describe('authorize failures show the server\'s reason', () => {
+            const cases = [
+                ['503 not configured', 503,
+                    'Discogs app credentials not configured. Ask an admin to run catalog-setup on the API container.'],
+                ['503 could not be decrypted', 503,
+                    'Discogs app credentials could not be decrypted. Ask an admin to re-run catalog-setup on the API container.'],
+                ['503 Valkey unavailable', 503,
+                    'Connecting Discogs is temporarily unavailable; please try again shortly'],
+                ['502 Discogs unreachable', 502, 'Failed to initiate Discogs OAuth'],
+            ];
+            it.each(cases)('%s', async (_name, status, detail) => {
+                window.apiClient.authorizeDiscogs.mockResolvedValue(failResult(status, detail));
+                window.alert = vi.fn();
+                window.open = vi.fn();
+                await userPanes.startDiscogsOAuth();
+                expect(discogsNoticeText()).toBe(detail);
+                expect(window.alert).not.toHaveBeenCalled();
+                expect(window.open).not.toHaveBeenCalled();
+                expect(modalsStore.discogsOpen).toBe(false);
+            });
+        });
+
+        it('should render the server detail as text, never as HTML', async () => {
+            const detail = '<img src=x onerror="window.__pwned=1">Not configured';
+            window.apiClient.authorizeDiscogs.mockResolvedValue(failResult(503, detail));
+            await userPanes.startDiscogsOAuth();
+            const banner = document.getElementById('discogsNoticeBanner');
+            expect(banner.querySelector('img')).toBeNull();
+            expect(discogsNoticeText()).toBe(detail);
+        });
+
+        it('should fall back to a retryable message for a 5xx without detail', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(failResult(500));
+            await userPanes.startDiscogsOAuth();
+            expect(discogsNoticeText()).toMatch(/HTTP 500.*try again/i);
+        });
+
+        it('should fall back to a non-retryable message for a 4xx without detail', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(failResult(403));
+            await userPanes.startDiscogsOAuth();
+            const text = discogsNoticeText();
+            expect(text).toMatch(/HTTP 403/);
+            expect(text).not.toMatch(/try again/i);
+        });
+
+        it('should fall back when a 200 carries no authorize_url', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({}));
+            window.open = vi.fn();
+            await userPanes.startDiscogsOAuth();
+            expect(discogsNoticeText()).toMatch(/unexpected response/i);
+            expect(window.open).not.toHaveBeenCalled();
+        });
+
+        it('should clear a previous notice when a new attempt starts and succeeds', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(failResult(502, 'Failed to initiate Discogs OAuth'));
+            await userPanes.startDiscogsOAuth();
+            expect(discogsNoticeText()).toBe('Failed to initiate Discogs OAuth');
+
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
+                authorize_url: 'https://discogs.com/oauth', state: 'abc', callback_mode: 'oob',
+            }));
+            window.open = vi.fn();
+            await userPanes.startDiscogsOAuth();
+            expect(discogsNoticeText()).toBeNull();
+        });
+
+        it('should hide the notice when it is dismissed', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(failResult(502, 'Failed to initiate Discogs OAuth'));
+            await userPanes.startDiscogsOAuth();
+            document.querySelector('#discogsNoticeBanner .app-notice-dismiss').click();
+            expect(discogsNoticeText()).toBeNull();
+            expect(document.getElementById('discogsNoticeBanner').hidden).toBe(true);
+        });
+
+        it.each([
+            ['400 state expired', 400, 'OAuth state not found or expired. Please restart the OAuth flow.'],
+            ['401 session invalid', 401, 'Could not validate credentials'],
+        ])('should show the verify %s detail from the callback popup', async (_name, status, detail) => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
+                authorize_url: 'https://discogs.com/oauth', state: 'cb', callback_mode: 'callback',
+            }));
+            const popup = { closed: false, close: vi.fn() };
+            window.open = vi.fn().mockReturnValue(popup);
+            window.apiClient.verifyDiscogs.mockResolvedValue(failResult(status, detail));
+            window.alert = vi.fn();
+
+            await userPanes.startDiscogsOAuth();
+            window.dispatchEvent(new MessageEvent('message', {
+                data: { type: 'discogs-oauth', oauth_token: 'cb', oauth_verifier: 'v' },
+                origin: window.location.origin,
+                source: popup,
+            }));
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(discogsNoticeText()).toBe(detail);
+            expect(window.alert).not.toHaveBeenCalled();
+            expect(window.authManager.setDiscogsStatus).not.toHaveBeenCalled();
             expect(userPanes._discogsOAuthState).toBeNull();
         });
 
         it('should open the OOB modal when callback_mode is "oob"', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'abc', callback_mode: 'oob',
-            });
+            }));
             window.open = vi.fn();
             await userPanes.startDiscogsOAuth();
             expect(modalsStore.discogsOpen).toBe(true);
         });
 
         it('should NOT open the OOB modal when callback_mode is "callback"', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'abc', callback_mode: 'callback',
-            });
+            }));
             window.open = vi.fn();
             await userPanes.startDiscogsOAuth();
             expect(modalsStore.discogsOpen).toBe(false);
         });
 
         it('should auto-verify when the callback popup posts a discogs-oauth message', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'cb-state', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
-            window.apiClient.verifyDiscogs.mockResolvedValue({ connected: true });
+            window.apiClient.verifyDiscogs.mockResolvedValue(okResult({ connected: true }));
             window.apiClient.getDiscogsStatus.mockResolvedValue({ connected: true });
 
             await userPanes.startDiscogsOAuth();
@@ -1101,9 +1216,9 @@ describe('UserPanes', () => {
         });
 
         it('should ignore messages from a foreign origin', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
 
@@ -1120,9 +1235,9 @@ describe('UserPanes', () => {
         });
 
         it('should ignore messages of the wrong shape', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
 
@@ -1139,9 +1254,9 @@ describe('UserPanes', () => {
         });
 
         it('should ignore null data on a message event', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
 
@@ -1158,9 +1273,9 @@ describe('UserPanes', () => {
         });
 
         it('should ignore messages from a foreign window source', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             const otherWindow = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
@@ -1177,10 +1292,10 @@ describe('UserPanes', () => {
             expect(window.apiClient.verifyDiscogs).not.toHaveBeenCalled();
         });
 
-        it('should alert and clear state when the popup reports "denied"', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+        it('should show a notice and clear state when the popup reports "denied"', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
             window.alert = vi.fn();
@@ -1194,15 +1309,16 @@ describe('UserPanes', () => {
             }));
             await new Promise(resolve => setTimeout(resolve, 0));
 
-            expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/cancelled/i));
+            expect(discogsNoticeText()).toMatch(/cancelled/i);
+            expect(window.alert).not.toHaveBeenCalled();
             expect(userPanes._discogsOAuthState).toBeNull();
             expect(window.apiClient.verifyDiscogs).not.toHaveBeenCalled();
         });
 
-        it('should alert and clear state on a non-denied error from the popup', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+        it('should show a notice and clear state on a non-denied error from the popup', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
             window.alert = vi.fn();
@@ -1216,14 +1332,15 @@ describe('UserPanes', () => {
             }));
             await new Promise(resolve => setTimeout(resolve, 0));
 
-            expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/failed/i));
+            expect(discogsNoticeText()).toMatch(/did not complete/i);
+            expect(window.alert).not.toHaveBeenCalled();
             expect(userPanes._discogsOAuthState).toBeNull();
         });
 
         it('should bail without verifying when the message oauth_token does not match stored state', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'expected-state', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
 
@@ -1241,9 +1358,9 @@ describe('UserPanes', () => {
         });
 
         it('should bail without verifying when the user is no longer authenticated', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
 
@@ -1263,14 +1380,14 @@ describe('UserPanes', () => {
             expect(userPanes._discogsOAuthState).toBeNull();
         });
 
-        it('should alert when the verify call returns not-connected', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+        it('should show a notice when the verify call returns not-connected', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
             window.alert = vi.fn();
-            window.apiClient.verifyDiscogs.mockResolvedValue({ connected: false });
+            window.apiClient.verifyDiscogs.mockResolvedValue(okResult({ connected: false }));
 
             await userPanes.startDiscogsOAuth();
 
@@ -1282,15 +1399,16 @@ describe('UserPanes', () => {
             await new Promise(resolve => setTimeout(resolve, 0));
 
             expect(window.apiClient.verifyDiscogs).toHaveBeenCalled();
-            expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/failed/i));
+            expect(discogsNoticeText()).toMatch(/verification failed/i);
+            expect(window.alert).not.toHaveBeenCalled();
             expect(userPanes._discogsOAuthState).toBeNull();
             expect(window.authManager.setDiscogsStatus).not.toHaveBeenCalled();
         });
 
-        it('should alert when the verify call returns null', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+        it('should show a notice when the verify call returns null', async () => {
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 's', callback_mode: 'callback',
-            });
+            }));
             const popup = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popup);
             window.alert = vi.fn();
@@ -1305,14 +1423,15 @@ describe('UserPanes', () => {
             }));
             await new Promise(resolve => setTimeout(resolve, 0));
 
-            expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/failed/i));
+            expect(discogsNoticeText()).toMatch(/verification failed/i);
+            expect(window.alert).not.toHaveBeenCalled();
             expect(userPanes._discogsOAuthState).toBeNull();
         });
 
         it('should tear down the previous listener when called twice in a row', async () => {
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'state-a', callback_mode: 'callback',
-            });
+            }));
             const popupA = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popupA);
 
@@ -1320,9 +1439,9 @@ describe('UserPanes', () => {
 
             // Second click — new state, new popup. The first listener must be removed so
             // a stray late-arriving message from popupA cannot verify against state-a anymore.
-            window.apiClient.authorizeDiscogs.mockResolvedValue({
+            window.apiClient.authorizeDiscogs.mockResolvedValue(okResult({
                 authorize_url: 'https://discogs.com/oauth', state: 'state-b', callback_mode: 'callback',
-            });
+            }));
             const popupB = { closed: false, close: vi.fn() };
             window.open = vi.fn().mockReturnValue(popupB);
 
@@ -1368,7 +1487,7 @@ describe('UserPanes', () => {
             const input = document.getElementById('discogsVerifierInput');
             input.value = 'verifier-code';
             userPanes._discogsOAuthState = 'test-state';
-            window.apiClient.verifyDiscogs.mockResolvedValue({ connected: true });
+            window.apiClient.verifyDiscogs.mockResolvedValue(okResult({ connected: true }));
             window.apiClient.getDiscogsStatus.mockResolvedValue({ connected: true });
             await userPanes.submitDiscogsVerifier();
             expect(window.apiClient.verifyDiscogs).toHaveBeenCalledWith('test-token', 'test-state', 'verifier-code');
@@ -1379,10 +1498,45 @@ describe('UserPanes', () => {
             const input = document.getElementById('discogsVerifierInput');
             input.value = 'bad-code';
             userPanes._discogsOAuthState = 'test-state';
-            window.apiClient.verifyDiscogs.mockResolvedValue({ connected: false });
+            window.apiClient.verifyDiscogs.mockResolvedValue(okResult({ connected: false }));
             await userPanes.submitDiscogsVerifier();
             const errorEl = document.getElementById('discogsVerifierError');
-            expect(errorEl.textContent).toContain('Verification failed');
+            expect(errorEl.textContent).toMatch(/verification failed/i);
+        });
+
+        it.each([
+            ['400 exchange failed', 400, 'OAuth exchange failed. Please restart the OAuth flow.'],
+            ['400 state expired', 400, 'OAuth state not found or expired. Please restart the OAuth flow.'],
+            ['401 session invalid', 401, 'Could not validate credentials'],
+            ['503 not configured', 503, 'Discogs app credentials not configured'],
+        ])('should show the server detail for a verify %s', async (_name, status, detail) => {
+            document.getElementById('discogsVerifierInput').value = 'code';
+            userPanes._discogsOAuthState = 'test-state';
+            window.apiClient.verifyDiscogs.mockResolvedValue(failResult(status, detail));
+            await userPanes.submitDiscogsVerifier();
+            const errorEl = document.getElementById('discogsVerifierError');
+            expect(errorEl.textContent).toBe(detail);
+            expect(errorEl.classList.contains('hidden')).toBe(false);
+            expect(window.authManager.setDiscogsStatus).not.toHaveBeenCalled();
+        });
+
+        it('should fall back without saying try again for a verify 401 without detail', async () => {
+            document.getElementById('discogsVerifierInput').value = 'code';
+            userPanes._discogsOAuthState = 'test-state';
+            window.apiClient.verifyDiscogs.mockResolvedValue(failResult(401));
+            await userPanes.submitDiscogsVerifier();
+            const text = document.getElementById('discogsVerifierError').textContent;
+            expect(text).toMatch(/HTTP 401.*sign in again/i);
+            expect(text).not.toMatch(/try again/i);
+        });
+
+        it('should fall back to a retryable message when verify got no response', async () => {
+            document.getElementById('discogsVerifierInput').value = 'code';
+            userPanes._discogsOAuthState = 'test-state';
+            window.apiClient.verifyDiscogs.mockResolvedValue(failResult(0));
+            await userPanes.submitDiscogsVerifier();
+            expect(document.getElementById('discogsVerifierError').textContent)
+                .toMatch(/could not be reached.*try again/i);
         });
     });
 

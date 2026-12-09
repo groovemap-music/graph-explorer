@@ -939,9 +939,12 @@ describe('ApiClient', () => {
     });
 
     describe('Discogs OAuth methods', () => {
-        it('authorizeDiscogs should return null without token', async () => {
+        it('authorizeDiscogs should report a failure without a request when there is no token', async () => {
+            const mockFetch = vi.fn();
+            vi.stubGlobal('fetch', mockFetch);
             const result = await window.apiClient.authorizeDiscogs(null);
-            expect(result).toBeNull();
+            expect(result).toEqual({ ok: false, status: 0, data: null, detail: null });
+            expect(mockFetch).not.toHaveBeenCalled();
         });
 
         it('authorizeDiscogs should return auth data on success', async () => {
@@ -952,7 +955,7 @@ describe('ApiClient', () => {
             vi.stubGlobal('fetch', mockFetch);
 
             const result = await window.apiClient.authorizeDiscogs('my-token');
-            expect(result).toEqual(authData);
+            expect(result).toEqual({ ok: true, status: 200, data: authData, detail: null });
         });
 
         it('authorizeDiscogs should send Authorization header', async () => {
@@ -966,19 +969,70 @@ describe('ApiClient', () => {
             expect(capturedOptions.headers['Authorization']).toBe('Bearer my-token');
         });
 
-        it('authorizeDiscogs should return null on HTTP error', async () => {
-            const mockFetch = createMockFetch({
-                '/api/oauth/authorize/discogs': { status: 500 },
-            });
-            vi.stubGlobal('fetch', mockFetch);
+        it.each([
+            ['503 not configured', 503,
+                'Discogs app credentials not configured. Ask an admin to run catalog-setup on the API container.'],
+            ['503 could not be decrypted', 503,
+                'Discogs app credentials could not be decrypted. Ask an admin to re-run catalog-setup on the API container.'],
+            ['503 Valkey unavailable', 503, 'Connecting Discogs is temporarily unavailable; please try again shortly'],
+            ['502 Discogs unreachable', 502, 'Failed to initiate Discogs OAuth'],
+        ])('authorizeDiscogs should surface status and detail for %s', async (_name, status, detail) => {
+            vi.stubGlobal('fetch', createMockFetch({
+                '/api/oauth/authorize/discogs': { status, data: { detail } },
+            }));
 
             const result = await window.apiClient.authorizeDiscogs('my-token');
-            expect(result).toBeNull();
+            expect(result).toEqual({ ok: false, status, data: null, detail });
         });
 
-        it('verifyDiscogs should return null without token', async () => {
+        it('authorizeDiscogs should report a null detail when the error body has none', async () => {
+            vi.stubGlobal('fetch', createMockFetch({
+                '/api/oauth/authorize/discogs': { status: 500 },
+            }));
+
+            const result = await window.apiClient.authorizeDiscogs('my-token');
+            expect(result).toEqual({ ok: false, status: 500, data: null, detail: null });
+        });
+
+        it('authorizeDiscogs should ignore a non-string detail', async () => {
+            vi.stubGlobal('fetch', createMockFetch({
+                '/api/oauth/authorize/discogs': { status: 422, data: { detail: [{ msg: 'field required' }] } },
+            }));
+
+            const result = await window.apiClient.authorizeDiscogs('my-token');
+            expect(result).toEqual({ ok: false, status: 422, data: null, detail: null });
+        });
+
+        it('authorizeDiscogs should tolerate a non-JSON error body', async () => {
+            vi.stubGlobal('fetch', async () => ({
+                ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token <'); },
+            }));
+
+            const result = await window.apiClient.authorizeDiscogs('my-token');
+            expect(result).toEqual({ ok: false, status: 502, data: null, detail: null });
+        });
+
+        it('authorizeDiscogs should report status 0 when the request fails outright', async () => {
+            vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch'); });
+
+            const result = await window.apiClient.authorizeDiscogs('my-token');
+            expect(result).toEqual({ ok: false, status: 0, data: null, detail: null });
+        });
+
+        it('verifyDiscogs should report a failure without a request when there is no token', async () => {
+            const mockFetch = vi.fn();
+            vi.stubGlobal('fetch', mockFetch);
             const result = await window.apiClient.verifyDiscogs(null, 'state', 'verifier');
-            expect(result).toBeNull();
+            expect(result).toEqual({ ok: false, status: 0, data: null, detail: null });
+            expect(mockFetch).not.toHaveBeenCalled();
+        });
+
+        it('verifyDiscogs should return the connection data on success', async () => {
+            const data = { connected: true, discogs_username: 'dj_test' };
+            vi.stubGlobal('fetch', createMockFetch({ '/api/oauth/verify/discogs': { data } }));
+
+            const result = await window.apiClient.verifyDiscogs('token', 'state', 'verifier');
+            expect(result).toEqual({ ok: true, status: 200, data, detail: null });
         });
 
         it('verifyDiscogs should send state and verifier in body', async () => {
@@ -995,14 +1049,26 @@ describe('ApiClient', () => {
             expect(capturedOptions.method).toBe('POST');
         });
 
-        it('verifyDiscogs should return null on HTTP error', async () => {
-            const mockFetch = createMockFetch({
-                '/api/oauth/verify/discogs': { status: 400 },
-            });
-            vi.stubGlobal('fetch', mockFetch);
+        it.each([
+            ['400 state expired', 400, 'OAuth state not found or expired. Please restart the OAuth flow.'],
+            ['400 exchange failed', 400, 'OAuth exchange failed. Please restart the OAuth flow.'],
+            ['401 invalid session', 401, 'Could not validate credentials'],
+        ])('verifyDiscogs should surface status and detail for %s', async (_name, status, detail) => {
+            vi.stubGlobal('fetch', createMockFetch({
+                '/api/oauth/verify/discogs': { status, data: { detail } },
+            }));
 
             const result = await window.apiClient.verifyDiscogs('token', 'state', 'verifier');
-            expect(result).toBeNull();
+            expect(result).toEqual({ ok: false, status, data: null, detail });
+        });
+
+        it('verifyDiscogs should report a null detail on a 400 without one', async () => {
+            vi.stubGlobal('fetch', createMockFetch({
+                '/api/oauth/verify/discogs': { status: 400 },
+            }));
+
+            const result = await window.apiClient.verifyDiscogs('token', 'state', 'verifier');
+            expect(result).toEqual({ ok: false, status: 400, data: null, detail: null });
         });
 
         it('getDiscogsStatus should return null without token', async () => {
