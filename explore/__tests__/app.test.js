@@ -3564,6 +3564,151 @@ describe('ExploreApp - password reset and 2FA UI handlers', () => {
             expect(document.getElementById('twoFactorRecoveryError').textContent).toContain('Invalid recovery code');
         });
     });
+
+    describe('sign-in modal reset', () => {
+        // One shared store object so tests can read authOpen after the handler sets it.
+        let modals;
+        beforeEach(async () => {
+            // Earlier reset-token tests replace window.location with a URL that
+            // carries ?reset_token. The app's constructor would then queue a frame
+            // that sets the modal to reset-confirm, so pin a clean URL and let any
+            // frames queued by earlier tests drain before this block's state is set.
+            delete window.location;
+            window.location = { search: '', pathname: '/', href: 'http://localhost/' };
+            await new Promise(resolve => setTimeout(resolve, 50));
+            modals = { authOpen: false, discogsOpen: false };
+            globalThis.Alpine = {
+                store: vi.fn().mockReturnValue(modals),
+                $data: (el) => el.__x ? el.__x.$data : {},
+            };
+        });
+
+        function fillSignInForm() {
+            document.getElementById('loginEmail').value = 'user@example.com';
+            document.getElementById('loginPassword').value = 'correct-horse';
+            document.getElementById('registerEmail').value = 'new@example.com';
+            document.getElementById('registerPassword').value = 'another-pass';
+            document.getElementById('resetEmail').value = 'reset@example.com';
+            document.getElementById('recoveryCodeInput').value = 'ABCD-EFGH';
+            document.querySelectorAll('#totpInputGroup input').forEach((inp, i) => { inp.value = String(i + 1); });
+            document.getElementById('loginError').textContent = 'stale login error';
+            document.getElementById('twoFactorVerifyError').textContent = 'stale verify error';
+        }
+
+        function expectCleanLoginStep() {
+            const modal = document.getElementById('authModal');
+            expect(modal.__x.$data.tab).toBe('login');
+            expect(document.getElementById('loginEmail').value).toBe('');
+            expect(document.getElementById('loginPassword').value).toBe('');
+            expect(document.getElementById('registerEmail').value).toBe('');
+            expect(document.getElementById('registerPassword').value).toBe('');
+            expect(document.getElementById('resetEmail').value).toBe('');
+            expect(document.getElementById('recoveryCodeInput').value).toBe('');
+            document.querySelectorAll('#totpInputGroup input').forEach(inp => expect(inp.value).toBe(''));
+            expect(document.getElementById('loginError').textContent).toBe('');
+            expect(document.getElementById('twoFactorVerifyError').textContent).toBe('');
+        }
+
+        it('resets to a clean login step after a TOTP 2FA sign-in succeeds', async () => {
+            new ExploreApp();
+            modals.authOpen = true;
+            fillSignInForm();
+            window.authManager.getChallengeToken = vi.fn().mockReturnValue('challenge-token');
+            window.apiClient.twoFactorVerify = vi.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({ access_token: 'new-jwt' }),
+            });
+            document.getElementById('authModal').__x.$data.tab = '2fa-verify';
+
+            document.getElementById('twoFactorVerifyBtn').click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(window.authManager.setToken).toHaveBeenCalledWith('new-jwt');
+            expect(modals.authOpen).toBe(false);
+            expectCleanLoginStep();
+        });
+
+        it('resets to a clean login step after a recovery-code sign-in succeeds', async () => {
+            new ExploreApp();
+            modals.authOpen = true;
+            fillSignInForm();
+            window.authManager.getChallengeToken = vi.fn().mockReturnValue('challenge-token');
+            window.apiClient.twoFactorRecovery = vi.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({ access_token: 'new-jwt' }),
+            });
+            document.getElementById('authModal').__x.$data.tab = '2fa-recovery';
+
+            document.getElementById('twoFactorRecoveryBtn').click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(window.authManager.setToken).toHaveBeenCalledWith('new-jwt');
+            expect(modals.authOpen).toBe(false);
+            expectCleanLoginStep();
+        });
+
+        it('resets the modal and clears the 2FA challenge on logout', async () => {
+            window.authManager.getToken.mockReturnValue('some-token');
+            const app = new ExploreApp();
+            modals.authOpen = false;
+            fillSignInForm();
+            document.getElementById('authModal').__x.$data.tab = '2fa-verify';
+
+            await app._handleLogout();
+
+            expect(window.authManager.clear).toHaveBeenCalled();
+            expect(window.authManager.clearChallenge).toHaveBeenCalled();
+            expectCleanLoginStep();
+        });
+
+        it('opens on a clean login step after a 2FA sign-in was closed mid-challenge', async () => {
+            const app = new ExploreApp();
+            document.getElementById('loginEmail').value = 'user@example.com';
+            document.getElementById('loginPassword').value = 'correct-horse';
+            window.apiClient.login.mockResolvedValue({ requires_2fa: true, challenge_token: 'challenge-token' });
+            await app._handleLogin();
+            expect(document.getElementById('authModal').__x.$data.tab).toBe('2fa-verify');
+            document.querySelectorAll('#totpInputGroup input').forEach((inp, i) => { inp.value = String(i + 1); });
+            document.getElementById('recoveryCodeInput').value = 'ABCD-EFGH';
+
+            // User dismisses the modal part-way through the 2FA step.
+            modals.authOpen = false;
+            // Reopen it from the navbar.
+            document.getElementById('navLoginBtn').click();
+
+            expect(modals.authOpen).toBe(true);
+            expectCleanLoginStep();
+            expect(window.authManager.clearChallenge).toHaveBeenCalled();
+        });
+
+        it('opens on a clean login step when a stale 2FA step was left open in the modal', () => {
+            new ExploreApp();
+            const modal = document.getElementById('authModal');
+            modal.__x.$data.tab = '2fa-recovery';
+            fillSignInForm();
+
+            document.getElementById('navLoginBtn').click();
+
+            expectCleanLoginStep();
+            expect(modals.authOpen).toBe(true);
+        });
+
+        it('clears credentials after a password-only sign-in succeeds, as before', async () => {
+            const app = new ExploreApp();
+            document.getElementById('loginEmail').value = 'user@example.com';
+            document.getElementById('loginPassword').value = 'correct-horse';
+            window.apiClient.login.mockResolvedValue({ access_token: 'jwt-123' });
+            window.apiClient.getMe.mockResolvedValue({ email: 'user@example.com' });
+            window.apiClient.getDiscogsStatus.mockResolvedValue({ connected: false });
+
+            await app._handleLogin();
+
+            expect(window.authManager.setToken).toHaveBeenCalledWith('jwt-123');
+            expect(modals.authOpen).toBe(false);
+            expect(document.getElementById('loginEmail').value).toBe('');
+            expect(document.getElementById('loginPassword').value).toBe('');
+        });
+    });
 });
 
 // ------------------------------------------------------------------
