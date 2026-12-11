@@ -701,12 +701,11 @@ class ExploreApp {
             }
         });
 
-        // Login button opens modal and clears errors
+        // Login button opens the sign-in modal on a clean login step. This is the
+        // only path that opens it from the navbar, so every opening is reset.
         document.getElementById('navLoginBtn')?.addEventListener('click', () => {
+            this._resetAuthModal();
             if (window.Alpine) Alpine.store('modals').authOpen = true;
-            document.getElementById('loginError').textContent = '';
-            document.getElementById('registerError').textContent = '';
-            document.getElementById('registerSuccess')?.classList.add('hidden');
         });
 
         // Password reset flow
@@ -807,6 +806,7 @@ class ExploreApp {
                 window.authManager.clearChallenge();
                 await window.authManager.init();
                 window.authManager.notify();
+                this._resetAuthModal();
                 Alpine.store('modals').authOpen = false;
             } else {
                 const data = await response.json().catch(() => ({}));
@@ -852,6 +852,7 @@ class ExploreApp {
                 window.authManager.clearChallenge();
                 await window.authManager.init();
                 window.authManager.notify();
+                this._resetAuthModal();
                 Alpine.store('modals').authOpen = false;
             } else {
                 const data = await response.json().catch(() => ({}));
@@ -913,9 +914,8 @@ class ExploreApp {
             window.authManager.notify();
 
             // Close modal
+            this._resetAuthModal();
             Alpine.store('modals').authOpen = false;
-            document.getElementById('loginEmail').value = '';
-            document.getElementById('loginPassword').value = '';
         } catch {
             // A network-level fetch rejection (server restart, dropped Wi-Fi,
             // CORS/DNS) — surface feedback instead of a silent button reset.
@@ -982,10 +982,47 @@ class ExploreApp {
         }
     }
 
+    /**
+     * Return the sign-in modal to a clean login step: the login tab, no
+     * credentials, no TOTP digits or recovery code, no register/reset values,
+     * no messages, and no pending 2FA challenge. Called on every modal open,
+     * after a completed sign-in (password, TOTP or recovery code) and on logout.
+     * It does not close the modal; callers decide that.
+     */
+    _resetAuthModal() {
+        const modal = document.getElementById('authModal');
+        if (modal) _alpineData(modal).tab = 'login';
+
+        for (const id of [
+            'loginEmail', 'loginPassword',
+            'registerEmail', 'registerPassword',
+            'resetEmail', 'newPassword', 'confirmNewPassword',
+            'recoveryCodeInput',
+        ]) {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        }
+        document.querySelectorAll('#totpInputGroup input').forEach(i => { i.value = ''; });
+
+        for (const id of [
+            'loginError', 'registerError', 'twoFactorVerifyError', 'twoFactorRecoveryError',
+            'resetRequestError', 'resetConfirmError',
+        ]) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = '';
+        }
+        for (const id of ['registerSuccess', 'resetRequestSuccess', 'resetConfirmSuccess']) {
+            document.getElementById(id)?.classList.add('hidden');
+        }
+
+        window.authManager?.clearChallenge?.();
+    }
+
     async _handleLogout() {
         const token = window.authManager.getToken();
         window.authManager.clear();
         window.authManager.notify();
+        this._resetAuthModal();
         try {
             await window.apiClient.logout(token);
         } catch {
