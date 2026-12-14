@@ -40,7 +40,7 @@ range as they were before the answer.
 | Action | What it does |
 |---|---|
 | `switch_pane` | Opens Explore, Trends, Insights, Genres or Credits. |
-| `focus_node` | Centres Explore on an artist, label, genre, style or release. |
+| `focus_node` | Centres Explore on an artist, label, genre or style. Explore has no release view, so a release fails. |
 | `seed_graph` | Adds entities to the graph, optionally clearing it first. |
 | `filter_graph` | Moves the timeline to a year, so the graph shows what existed up to it. The graph has no genre, label or media filter, and a range of years cannot be shown, so those fail with that reason. |
 | `find_path` | Opens **Find Path** with both ends filled in and runs the search. It connects artists, genres, labels and styles, so a release end fails. |

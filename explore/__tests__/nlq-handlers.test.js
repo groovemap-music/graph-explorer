@@ -120,6 +120,11 @@ describe('buildHandlers', () => {
         expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
     });
 
+    it('focusNode says Explore cannot centre a release, and loads nothing', () => {
+        expect(() => handlers.focusNode({ name: 'Autobahn', entity_type: 'release' })).toThrow(/not a release/);
+        expect(app._loadExplore).not.toHaveBeenCalled();
+    });
+
     it('setTrendRange throws when there is no trends chart', () => {
         delete app.trends;
         expect(() => handlers.setTrendRange({ from: '1980', to: '1990' })).toThrow(/Trends chart/);
@@ -264,8 +269,14 @@ describe('buildSnapshotter', () => {
     });
 
     it('restore clears a trend range that was not set before', () => {
+        app.trends.getRange.mockReturnValue({ from: 1980, to: 1990 });
         buildSnapshotter({ app }).restore({ trendRange: null });
         expect(app.trends.clearRange).toHaveBeenCalled();
+    });
+
+    it('restore leaves the chart alone when no range was set either side', () => {
+        buildSnapshotter({ app }).restore({ trendRange: null });
+        expect(app.trends.clearRange).not.toHaveBeenCalled();
     });
 
     it('restore puts the timeline back on the year it showed', () => {

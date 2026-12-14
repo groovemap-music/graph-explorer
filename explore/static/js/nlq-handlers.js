@@ -11,8 +11,10 @@
  * reports its own outcome in its pane; the applier waits for none of it.
  */
 
-// Find Path connects these kinds of entity (the pane's type menus and catalog-api's find_path).
+// Find Path connects these kinds of entity (the pane's type menus and catalog-api's find_path), and
+// Explore centres the same kinds (catalog-api's /api/explore refuses any other type).
 const PATH_TYPES = new Set(['artist', 'genre', 'label', 'style']);
+const EXPLORE_TYPES = PATH_TYPES;
 
 /**
  * Return `target[method]` bound to `target`, or throw naming the part of the page that is missing.
@@ -91,6 +93,9 @@ export function buildHandlers({ app, services = null }) {
             if (!matched) throw new Error('none of those nodes is on the graph');
         },
         focusNode: ({ name, entity_type }) => {
+            if (!EXPLORE_TYPES.has(entity_type)) {
+                throw new Error(`Explore centres artists, genres, labels and styles, not a ${entity_type}`);
+            }
             need(app, '_loadExplore', 'Explore')(name, entity_type);
         },
         openInsightTile: ({ tile_id }) => {
@@ -117,7 +122,7 @@ export function buildSnapshotter({ app }) {
             if (snap.pane) app._switchPane?.(snap.pane);
             if (snap.graph) app.graph?.restore?.(snap.graph);
             if (snap.trendRange) app.trends?.setRange?.(snap.trendRange.from, snap.trendRange.to);
-            else if ('trendRange' in snap) app.trends?.clearRange?.();
+            else if ('trendRange' in snap && app.trends?.getRange?.()) app.trends.clearRange?.();
             const year = snap.timelineYear ?? null;
             if ('timelineYear' in snap && (app.timeline?.currentYear ?? null) !== year) {
                 app.timeline?.setYear?.(year);
