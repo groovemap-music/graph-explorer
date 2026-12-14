@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
 
 import httpx
 
@@ -18,6 +20,42 @@ STREAMING_CONTENT_TYPE_PREFIX = "text/event-stream"
 PROXY_TIMEOUT_SECONDS = 150.0
 STREAMING_PATHS = frozenset({"nlq/query"})
 SKIP_RESPONSE_HEADERS = frozenset({"content-encoding", "transfer-encoding", "content-length"})
+DOT_SEGMENTS = frozenset({".", ".."})
+# Bound on repeated percent-decoding: a path still changing after this many passes is refused.
+MAX_PATH_DECODE_PASSES = 4
+_SEGMENT_SEPARATORS = re.compile(r"[/\\]")
+
+
+def has_dot_segment(path: str) -> bool:
+    """Whether `path` could resolve outside where it was written once decoded.
+
+    The proxy route receives the already-decoded `{path:path}`, so `%2e%2e` arrives as
+    `..`, and httpx then collapses `/api/../x` to `/x` when it builds the upstream URL.
+    A double-encoded `%252e%252e` arrives as `%2e%2e`, which httpx sends verbatim for the
+    upstream to decode. Decode until the path is stable and refuse any `.` or `..` segment,
+    splitting on backslashes too because some servers treat them as separators. A path that
+    has not settled within MAX_PATH_DECODE_PASSES is refused as well.
+    """
+    decoded = path
+    for _ in range(MAX_PATH_DECODE_PASSES):
+        if any(segment in DOT_SEGMENTS for segment in _SEGMENT_SEPARATORS.split(decoded)):
+            return True
+        next_decoded = unquote(decoded)
+        if next_decoded == decoded:
+            return False
+        decoded = next_decoded
+    return True
+
+
+def upstream_api_prefix(client: httpx.AsyncClient) -> str:
+    """The upstream path every proxied request must stay under: the base URL's path plus `api/`."""
+    return f"{client.base_url.path.rstrip('/')}/api/"
+
+
+def is_within_upstream_api(client: httpx.AsyncClient, upstream: httpx.Request) -> bool:
+    """Whether the built upstream request still targets the Catalog API's `/api/` tree."""
+    path = upstream.url.path
+    return path.startswith(upstream_api_prefix(client)) and not has_dot_segment(path)
 
 
 def is_streaming_path(path: str) -> bool:

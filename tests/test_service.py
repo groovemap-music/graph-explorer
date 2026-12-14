@@ -34,9 +34,21 @@ def _buffered_client(
     response.aread = AsyncMock()
     response.aclose = AsyncMock()
     client = AsyncMock(spec=httpx.AsyncClient)
-    client.build_request = MagicMock(return_value=MagicMock())
+    client.base_url = httpx.URL("http://catalog-api.invalid:8004")
+    client.build_request = MagicMock(side_effect=lambda method, url, **_: httpx.Request(method, client.base_url.join(url)))
     client.send = AsyncMock(return_value=response)
     return client, response
+
+
+def _recording_client(base_url: str = "http://catalog-api.invalid:8004") -> tuple[httpx.AsyncClient, list[httpx.Request]]:
+    """A real httpx client whose upstream records every request it is sent."""
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"upstream_path": request.url.path}, request=request)
+
+    return httpx.AsyncClient(base_url=base_url, transport=httpx.MockTransport(handler)), sent
 
 
 def test_health_data_is_service_specific() -> None:
@@ -185,3 +197,56 @@ def test_proxy_streams_sse_and_closes_upstream(test_client: TestClient) -> None:
     assert response.content == b"event: status\ndata: {}\n\nevent: result\ndata: {}\n\n"
     upstream.aread.assert_not_awaited()
     upstream.aclose.assert_awaited_once()
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/%2e%2e/metrics",
+        "/api/%2E%2E/openapi.json",
+        "/api/..%2f..%2fopenapi.json",
+        "/api/%2e%2e/internal/users/1",
+        "/api/search/%2e%2e/%2e%2e/health",
+        "/api/%2e/search",
+        "/api/%252e%252e/metrics",
+        "/api/a%5c..%5cmetrics",
+    ],
+)
+def test_proxy_refuses_dot_segment_paths_without_calling_upstream(test_client: TestClient, method: str, path: str) -> None:
+    # uvicorn and the TestClient both hand the route the decoded path, so `%2e%2e` reaches
+    # `proxy_api` as `..`; before the fix httpx collapsed it and catalog-api got `/metrics`.
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.request(method, path)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    assert sent == []
+
+
+def test_proxy_refuses_built_request_outside_upstream_api(test_client: TestClient) -> None:
+    # Backstop: even if a path slips past the segment check, a built request whose path is
+    # not under the upstream `/api/` is never sent.
+    client, _ = _buffered_client()
+    client.build_request = MagicMock(return_value=httpx.Request("GET", "http://catalog-api.invalid:8004/metrics"))
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.get("/api/search")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    client.send.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("upstream_base", "path", "upstream_path"),
+    [
+        ("http://catalog-api.invalid:8004", "/api/search?q=..", "/api/search"),
+        ("http://catalog-api.invalid:8004", "/api/artists/a.b..c/...", "/api/artists/a.b..c/..."),
+        ("http://gateway.invalid/catalog", "/api/search", "/catalog/api/search"),
+    ],
+)
+def test_proxy_still_forwards_paths_that_stay_under_api(test_client: TestClient, upstream_base: str, path: str, upstream_path: str) -> None:
+    client, sent = _recording_client(upstream_base)
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.get(path)
+    assert response.status_code == 200
+    assert [request.url.path for request in sent] == [upstream_path]

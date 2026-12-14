@@ -4,7 +4,7 @@ import httpx
 import pytest
 from starlette.requests import Request
 
-from explore.proxy_transport import build_upstream_request, forwarded_headers, response_headers
+from explore.proxy_transport import build_upstream_request, forwarded_headers, has_dot_segment, is_within_upstream_api, response_headers
 from explore.runtime_config import RuntimeConfig
 
 
@@ -54,3 +54,38 @@ def test_response_headers_strip_transport_owned_metadata() -> None:
     assert response_headers({"content-type": "application/json", "content-encoding": "gzip", "content-length": "2"}) == {
         "content-type": "application/json"
     }
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("search", False),
+        ("artists/a.b..c/...", False),
+        ("search%25", False),
+        ("..", True),
+        ("../metrics", True),
+        ("search/./x", True),
+        ("%2e%2e/metrics", True),
+        ("%252e%252e/metrics", True),
+        ("a\\..\\metrics", True),
+        ("%2525252e", True),
+    ],
+)
+def test_has_dot_segment_decodes_before_checking(path: str, expected: bool) -> None:
+    assert has_dot_segment(path) is expected
+
+
+@pytest.mark.parametrize(
+    ("upstream_base", "url", "expected"),
+    [
+        ("http://catalog", "http://catalog/api/search", True),
+        ("http://catalog", "http://catalog/metrics", False),
+        ("http://catalog", "http://catalog/api", False),
+        ("http://catalog", "http://catalog/api/%2e%2e/metrics", False),
+        ("http://gw/catalog", "http://gw/catalog/api/search", True),
+        ("http://gw/catalog", "http://gw/api/search", False),
+    ],
+)
+def test_is_within_upstream_api_requires_the_base_api_prefix(upstream_base: str, url: str, expected: bool) -> None:
+    client = httpx.AsyncClient(base_url=upstream_base)
+    assert is_within_upstream_api(client, httpx.Request("GET", url)) is expected
