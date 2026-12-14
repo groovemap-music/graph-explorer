@@ -782,6 +782,17 @@ def create_test_app() -> FastAPI:
         ]
         if "biggest labels" in query.lower():
             actions.insert(0, {"type": "switch_pane", "pane": "insights"})
+        if "every action" in query.lower():
+            # The seven actions the 2026-12-14 ship-readiness judge sent (gm-graph-explorer-nufl).
+            actions = [
+                {"type": "set_trend_range", "from": "1980", "to": "1990"},
+                {"type": "filter_graph", "by": "year", "value": "1990"},
+                {"type": "find_path", "from": "Kraftwerk", "to": "Daft Punk", "from_type": "artist", "to_type": "artist"},
+                {"type": "show_credits", "name": "Kraftwerk", "entity_type": "artist"},
+                {"type": "highlight_path", "nodes": ["Radiohead"]},
+                {"type": "open_insight_tile", "tile_id": "top-artists"},
+                {"type": "suggest_followups", "queries": ["Who produced Autobahn?"]},
+            ]
         payload = json.dumps({"actions": actions})
         result = json.dumps({"summary": "Mock graph answer", "entities": [], "actions": actions})
         body = f"event: actions\ndata: {payload}\n\nevent: result\ndata: {result}\n\n"

@@ -1549,4 +1549,65 @@ describe('GraphVisualization', () => {
             expect(graph.beforeYear).toBe(1990);
         });
     });
+
+    describe('highlightPath (the Ask pill\'s highlight_path, gm-graph-explorer-nufl)', () => {
+        beforeEach(() => {
+            graph.nodes = [
+                { id: 'center-1', name: 'Kraftwerk', type: 'artist', isCenter: true },
+                { id: 'cat-releases', name: 'Releases (2)', displayName: 'Releases', type: 'category', isCategory: true },
+                { id: 'r-9', name: 'Autobahn', type: 'release', nodeId: '9' },
+                { id: 'r-10', name: 'Ralf und Florian', type: 'release', nodeId: '10' },
+            ];
+            graph.links = [
+                { source: 'center-1', target: 'r-9' },
+                { source: 'center-1', target: 'cat-releases' },
+                { source: 'cat-releases', target: 'r-10' },
+            ];
+        });
+
+        it('highlights the named nodes, matching names without regard to case', () => {
+            expect(graph.highlightPath(['kraftwerk', 'AUTOBAHN', 'Nobody'])).toBe(2);
+            const lit = graph.nodes.filter((n) => graph._isHighlighted(n)).map((n) => n.id);
+            expect(lit).toEqual(['center-1', 'r-9']);
+        });
+
+        it('never highlights a category node', () => {
+            expect(graph.highlightPath(['Releases'])).toBe(0);
+        });
+
+        it('returns 0 and keeps nothing highlighted when no node matches', () => {
+            graph.highlightPath(['Kraftwerk']);
+            expect(graph.highlightPath(['Nobody'])).toBe(0);
+            expect(graph.nodes.some((n) => graph._isHighlighted(n))).toBe(false);
+        });
+
+        it('styles the drawn nodes and the links between highlighted nodes', () => {
+            const nodeSel = { classed: vi.fn() };
+            const linkSel = { classed: vi.fn() };
+            graph._nodeSelection = nodeSel;
+            graph._linkSelection = linkSel;
+            graph.highlightPath(['Kraftwerk', 'Autobahn']);
+
+            const [nodeClass, nodeOn] = nodeSel.classed.mock.calls[0];
+            expect(nodeClass).toBe('node-highlighted');
+            expect(graph.nodes.map(nodeOn)).toEqual([true, false, true, false]);
+            const [linkClass, linkOn] = linkSel.classed.mock.calls[0];
+            expect(linkClass).toBe('link-highlighted');
+            expect(graph.links.map(linkOn)).toEqual([true, false, false]);
+        });
+
+        it('is carried by snapshot and restore, so undo brings back what was highlighted', () => {
+            graph.highlightPath(['Autobahn']);
+            const snap = graph.snapshot();
+            graph.highlightPath(['Kraftwerk']);
+            graph.restore(snap);
+            expect(graph.nodes.filter((n) => graph._isHighlighted(n)).map((n) => n.id)).toEqual(['r-9']);
+        });
+
+        it('is dropped when a new graph is explored', () => {
+            graph.highlightPath(['Autobahn']);
+            graph.setExploreData({ center: { id: 2, name: 'Neu!', type: 'artist' }, categories: [] });
+            expect(graph._highlight.size).toBe(0);
+        });
+    });
 });

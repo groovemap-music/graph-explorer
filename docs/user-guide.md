@@ -21,13 +21,34 @@ The always-visible navigation provides these public workflows:
 - **Will it fit?** scores one candidate release against your own collection. It is reachable
   signed out, where it asks you to log in rather than disappearing from the navigation.
 - The floating **Ask** control streams natural-language answers and applies only allowlisted,
-  schema-validated browser actions. Unsupported actions remain visible as failures.
+  schema-validated browser actions. Unsupported actions remain visible as failures; see
+  [What Ask can do on the page](#what-ask-can-do-on-the-page).
 
 After login, the personal navigation exposes **Collection**, **Wantlist**, **Discover**, and the
 contextual **Missing** analysis. Connect Discogs and start a collection sync from the account menu.
 Account Settings owns password changes, two-factor authentication, application-token management,
 and the **Privacy**, **Export Your Data**, and **Delete Account** cards. Authentication, OAuth,
 sync, snapshots, and catalog data are all performed by `catalog-api` through the same-origin proxy.
+
+## What Ask can do on the page
+
+Besides answering, Ask may change what the page shows. Under each answer it lists every action
+it took with a ✓, and every action it could not take with a ✗ and the reason. Nothing is ticked
+that did not happen, and **Undo** puts back the pane, graph, highlight, timeline year and Trends
+range as they were before the answer.
+
+| Action | What it does |
+|---|---|
+| `switch_pane` | Opens Explore, Trends, Insights, Genres or Credits. |
+| `focus_node` | Centres Explore on an artist, label, genre or style. Explore has no release view, so a release fails. |
+| `seed_graph` | Adds entities to the graph, optionally clearing it first. |
+| `filter_graph` | Moves the timeline to a year, so the graph shows what existed up to it. The graph has no genre, label or media filter, and a range of years cannot be shown, so those fail with that reason. |
+| `find_path` | Opens **Find Path** with both ends filled in and runs the search. It connects artists, genres, labels and styles, so a release end fails. |
+| `show_credits` | Opens **Credits** on a person. Credits are listed for people, so a label, genre, style or release fails. |
+| `highlight_path` | Outlines the named nodes already on the graph, and the links between them. It fails when none of them is on the graph. |
+| `open_insight_tile` | Opens **Insights** and scrolls to a tile: `top_artists`, `genre_trends`, `label_longevity`, `this_month`, `data_completeness` or `genre_atlas`. Any other tile fails. |
+| `set_trend_range` | Sets the years the **Trends** chart shows, now and for the next chart drawn. |
+| `suggest_followups` | Shows up to three follow-up questions under the answer; choosing one asks it. |
 
 ## Looking a record up by what is printed on it
 

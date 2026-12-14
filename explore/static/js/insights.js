@@ -2,6 +2,23 @@
  * Insights panel — displays precomputed analytics from the Insights Service.
  * Includes auto-refresh polling (#132).
  */
+
+// The tiles the Ask pill's open_insight_tile can open, by the names a tile id may take. Each value
+// is a `data-insight-tile` in index.html.
+const INSIGHT_TILES = {
+    top_artists: 'top_artists',
+    artists: 'top_artists',
+    genre_trends: 'genre_trends',
+    label_longevity: 'label_longevity',
+    longest_running_labels: 'label_longevity',
+    this_month: 'this_month',
+    this_month_in_music_history: 'this_month',
+    data_completeness: 'data_completeness',
+    completeness: 'data_completeness',
+    genre_atlas: 'genre_atlas',
+    atlas: 'genre_atlas',
+};
+
 class InsightsPanel {
     constructor() {
         this._loaded = false;
@@ -67,12 +84,36 @@ class InsightsPanel {
             }
 
             this._loaded = true;
+            this._revealFocusedTile();
         } catch {
             this._showEmpty();
         } finally {
             this._isLoading = false;
             if (this._loading) this._loading.classList.remove('active');
         }
+    }
+
+    /**
+     * Mark one tile and scroll to it once the pane shows (the Ask pill's open_insight_tile).
+     * Throws for a tile the pane does not have, so nothing changes for a made-up id.
+     * @param {string} tileId - e.g. "top_artists", "top-artists", "Label longevity"
+     * @returns {string} the tile opened
+     */
+    openTile(tileId) {
+        const key = INSIGHT_TILES[String(tileId ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')];
+        const tile = key ? document.querySelector(`[data-insight-tile="${key}"]`) : null;
+        if (!tile) throw new Error(`the Insights pane has no "${tileId}" tile`);
+        document.querySelectorAll('[data-insight-tile].insights-tile-focused')
+            .forEach((el) => el.classList.remove('insights-tile-focused'));
+        tile.classList.add('insights-tile-focused');
+        this._focusedTile = tile;
+        // The pane is shown after this returns; scroll once it is (and again when it has loaded).
+        setTimeout(() => this._revealFocusedTile(), 0);
+        return key;
+    }
+
+    _revealFocusedTile() {
+        this._focusedTile?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }
 
     _showEmpty() {

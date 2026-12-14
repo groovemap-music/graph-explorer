@@ -648,4 +648,39 @@ describe('InsightsPanel', () => {
             expect(document.getElementById('insightsLabelLongevity').textContent).toBe('No label data available yet');
         });
     });
+
+    describe('openTile (the Ask pill\'s open_insight_tile, gm-graph-explorer-nufl)', () => {
+        beforeEach(() => {
+            for (const key of ['top_artists', 'label_longevity']) {
+                const tile = document.createElement('div');
+                tile.dataset.insightTile = key;
+                tile.scrollIntoView = vi.fn();
+                document.body.appendChild(tile);
+            }
+        });
+
+        it.each(['top_artists', 'top-artists', 'Top Artists', 'artists'])('opens the top artists tile for "%s"', (id) => {
+            expect(window.insightsPanel.openTile(id)).toBe('top_artists');
+            const tile = document.querySelector('[data-insight-tile="top_artists"]');
+            expect(tile.classList.contains('insights-tile-focused')).toBe(true);
+        });
+
+        it('moves the mark from one tile to the next', () => {
+            window.insightsPanel.openTile('top_artists');
+            window.insightsPanel.openTile('longest-running labels');
+            expect(document.querySelectorAll('.insights-tile-focused')).toHaveLength(1);
+            expect(document.querySelector('[data-insight-tile="label_longevity"]').classList.contains('insights-tile-focused')).toBe(true);
+        });
+
+        it('scrolls to the tile once the pane shows', async () => {
+            window.insightsPanel.openTile('label_longevity');
+            await new Promise((r) => setTimeout(r, 0));
+            expect(document.querySelector('[data-insight-tile="label_longevity"]').scrollIntoView).toHaveBeenCalled();
+        });
+
+        it('throws for a tile the pane does not have', () => {
+            expect(() => window.insightsPanel.openTile('weather')).toThrow('the Insights pane has no "weather" tile');
+            expect(document.querySelectorAll('.insights-tile-focused')).toHaveLength(0);
+        });
+    });
 });

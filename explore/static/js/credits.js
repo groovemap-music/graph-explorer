@@ -153,6 +153,15 @@ class CreditsPanel {
         await this._loadPersonData(name);
     }
 
+    /**
+     * Open one person's credits, as picking them from the search does. The Ask pill's
+     * show_credits action comes through here.
+     * @param {string} name
+     */
+    showPerson(name) {
+        return this._selectPerson(name);
+    }
+
     // ── Data Loading ──────────────────────────────────────────────────── //
 
     async _loadPersonData(name) {
