@@ -18,6 +18,12 @@ class GraphVisualization {
         this.onAmbiguousLabel = null;
         this.onExpandsComplete = null;
 
+        // Names the Ask pill asked to highlight (lowercased), kept across re-renders of the same
+        // graph and dropped when a new one is explored. The drawn selections are kept to restyle.
+        this._highlight = new Set();
+        this._nodeSelection = null;
+        this._linkSelection = null;
+
         this._initSvg();
         this._initControls();
     }
@@ -171,6 +177,7 @@ class GraphVisualization {
         // previous session — timeline.init() resets the UI label to 'All'
         // but does not itself clear graph state (migration-regression-cu2.38).
         this.beforeYear = null;
+        this._highlight = new Set();
 
         // Reset zoom to identity
         this.svg.call(this.zoom.transform, d3.zoomIdentity);
@@ -544,6 +551,10 @@ class GraphVisualization {
             return `${label} [${d.type}]\n${hints.join(', ')}${suffix}`;
         });
 
+        this._nodeSelection = node;
+        this._linkSelection = link;
+        if (this._highlight.size) this._applyHighlight();
+
         // Labels
         node.append('text')
             .attr('class', 'node-label')
@@ -624,6 +635,9 @@ class GraphVisualization {
     clear() {
         this.nodes = [];
         this.links = [];
+        this._highlight = new Set();
+        this._nodeSelection = null;
+        this._linkSelection = null;
         this.expandedCategories.clear();
         this._categoryMeta.clear();
         this.g.selectAll('*').remove();
@@ -657,6 +671,7 @@ class GraphVisualization {
     restoreSnapshot(snapshotNodes, center) {
         // New session: invalidate any in-flight expansions from a prior call.
         ++this._generation;
+        this._highlight = new Set();
 
         if (this.simulation) {
             this.simulation.stop();
@@ -987,6 +1002,7 @@ class GraphVisualization {
         return {
             nodes: JSON.parse(JSON.stringify(this.nodes || [])),
             links: JSON.parse(JSON.stringify(this.links || [])),
+            highlight: [...this._highlight],
         };
     }
 
@@ -1012,7 +1028,50 @@ class GraphVisualization {
     restore(snap) {
         this.nodes = snap.nodes || [];
         this.links = snap.links || [];
+        this._highlight = new Set(snap.highlight || []);
         if (this._render) this._render();
+    }
+
+    /** The lowercased names a node answers to: what is drawn, its full name, and its catalog id. */
+    static _nodeKeys(node) {
+        const keys = [node.name, node.displayName, node.nodeId];
+        if (typeof GraphLabels !== 'undefined') keys.push(GraphLabels.nodeName(node));
+        return keys
+            .filter((k) => typeof k === 'string' || typeof k === 'number')
+            .map((k) => String(k).trim().toLowerCase());
+    }
+
+    _isHighlighted(node) {
+        if (!this._highlight.size || !node || node.isCategory || node.isLoadMore) return false;
+        return GraphVisualization._nodeKeys(node).some((k) => this._highlight.has(k));
+    }
+
+    /**
+     * Highlight the nodes on the graph with these names, and the links between them (the Ask
+     * pill's highlight_path). Names not on the graph are ignored; if none is on it, nothing stays
+     * highlighted. Returns how many nodes were highlighted.
+     * @param {string[]} names
+     * @returns {number}
+     */
+    highlightPath(names) {
+        this._highlight = new Set(
+            (names || []).map((n) => String(n).trim().toLowerCase()).filter(Boolean),
+        );
+        const matched = (this.nodes || []).filter((n) => this._isHighlighted(n)).length;
+        if (!matched) this._highlight = new Set();
+        this._applyHighlight();
+        return matched;
+    }
+
+    _applyHighlight() {
+        if (!this._nodeSelection || !this._linkSelection) return;
+        const byId = new Map((this.nodes || []).map((n) => [n.id, n]));
+        const end = (e) => (e && typeof e === 'object' ? e : byId.get(e));
+        this._nodeSelection.classed('node-highlighted', (d) => this._isHighlighted(d));
+        this._linkSelection.classed(
+            'link-highlighted',
+            (l) => this._isHighlighted(end(l.source)) && this._isHighlighted(end(l.target)),
+        );
     }
 
     clearAll() {

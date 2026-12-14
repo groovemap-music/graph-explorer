@@ -28,6 +28,8 @@ export function initNlq({ app, apiClient, mountId = 'nlqPillMount' }) {
         onUndo: () => applier.undo(),
         onEntityClick: (name, type) => app._loadExplore?.(name, type),
     });
+    // The suggest_followups action's target (nlq-handlers.js): the chips under the answer.
+    app.nlq = { setFollowups: (queries) => pill.setFollowups(queries) };
 
     apiClient.checkNlqStatus().then((status) => {
         if (status && status.enabled === true) pill.mount();
@@ -65,6 +67,7 @@ function _submit({ query, app, apiClient, applier, pill }) {
                 // while simultaneously counted in "N skipped".
                 appliedActions: counts.appliedTypes,
                 skipped: counts.skipped,
+                failed: counts.failed,
             });
         },
         (err) => {
@@ -74,6 +77,7 @@ function _submit({ query, app, apiClient, applier, pill }) {
                 entities: [],
                 appliedActions: counts ? counts.appliedTypes : [],
                 skipped: counts ? counts.skipped : 0,
+                failed: counts ? counts.failed : [],
                 isError: true,
             });
         },

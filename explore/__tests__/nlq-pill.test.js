@@ -331,4 +331,36 @@ describe('NlqPill state machine', () => {
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(pill.state).toBe('collapsed');
     });
+
+    it('lists an action that failed with its reason, beside the ones applied (gm-graph-explorer-nufl)', () => {
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        pill.expand();
+        pill.setAnswer({
+            summary: 'x',
+            appliedActions: ['switch_pane'],
+            skipped: 1,
+            failed: [{ type: 'filter_graph', reason: 'the graph can be filtered by year only, not by genre' }],
+        });
+        const log = document.querySelector('.nlq-action-log').textContent;
+        expect(log).toBe('✓ switch_pane • ✗ filter_graph (the graph can be filtered by year only, not by genre)');
+    });
+
+    it('shows follow-up chips for the answer they came with, and not for the next one', () => {
+        const onSubmit = vi.fn();
+        const pill = new NlqPill({ mountId: 'nlqPillMount', onSubmit });
+        pill.mount();
+        pill.setLoading();
+        pill.setFollowups(['First?', '  ', 'Second?', 'Third?', 'Fourth?']);
+        pill.setAnswer({ summary: 'x', appliedActions: ['suggest_followups'] });
+
+        const chips = [...document.querySelectorAll('[data-testid="nlq-followup-chip"]')];
+        expect(chips.map((c) => c.textContent)).toEqual(['First?', 'Second?', 'Third?']);
+        chips[1].click();
+        expect(onSubmit).toHaveBeenCalledWith('Second?');
+
+        pill.setLoading();
+        pill.setAnswer({ summary: 'y' });
+        expect(document.querySelectorAll('[data-testid="nlq-followup-chip"]')).toHaveLength(0);
+    });
 });

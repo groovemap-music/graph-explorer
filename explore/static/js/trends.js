@@ -7,6 +7,45 @@ class TrendsChart {
         this.placeholder = document.getElementById('trendsPlaceholder');
         this.hasData = false;
         this.hasComparison = false;
+        // The year range asked for (the Ask pill's set_trend_range), or null to fit the data.
+        // It outlives a chart: the next one drawn opens on it too.
+        this.range = null;
+        this._dataRange = null;
+    }
+
+    /**
+     * Read a year from "1990" or "1990-06-01" (or a number), or throw saying it is not one.
+     * @returns {number}
+     */
+    static _year(value) {
+        const match = /^\s*(\d{4})(?:-\d{2}(?:-\d{2})?)?\s*$/.exec(String(value ?? ''));
+        if (!match) throw new Error(`"${value}" is not a year`);
+        return Number(match[1]);
+    }
+
+    /**
+     * Show the years from `from` to `to` on the chart, now if one is drawn and on the next one
+     * otherwise.
+     * @param {string|number} from
+     * @param {string|number} to
+     */
+    setRange(from, to) {
+        let start = TrendsChart._year(from);
+        let end = TrendsChart._year(to);
+        if (start > end) [start, end] = [end, start];
+        this.range = { from: start, to: end };
+        if (this.hasData) Plotly.relayout(this.container, { 'xaxis.range': [start, end] });
+    }
+
+    /** The year range set with setRange, or null when the chart fits its data. */
+    getRange() {
+        return this.range ? { ...this.range } : null;
+    }
+
+    /** Drop the range set with setRange and fit the chart to its data again. */
+    clearRange() {
+        this.range = null;
+        if (this.hasData && this._dataRange) Plotly.relayout(this.container, { 'xaxis.range': [...this._dataRange] });
     }
 
     /**
@@ -28,6 +67,7 @@ class TrendsChart {
         // Pad x-axis range
         const minYear = Math.min(...years) - 3;
         const maxYear = Math.max(...years) + 3;
+        this._dataRange = [minYear, maxYear];
 
         const s = ChartTheme.series();
         const trace = {
@@ -56,7 +96,7 @@ class TrendsChart {
             },
             xaxis: {
                 title: { text: 'Year', font: { color: c.textMid } },
-                range: [minYear, maxYear],
+                range: this.range ? [this.range.from, this.range.to] : [minYear, maxYear],
                 tickfont: { color: c.textMid },
                 gridcolor: c.grid,
                 linecolor: c.grid,

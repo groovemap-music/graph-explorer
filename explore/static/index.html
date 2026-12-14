@@ -1130,11 +1130,11 @@ body {
                 <div class="insights-content hidden" id="insightsContent">
                     <!-- Top row: Artists + Genre Trends -->
                     <div class="insights-top-row">
-                        <div class="insights-section insights-artists-section">
+                        <div class="insights-section insights-artists-section" data-insight-tile="top_artists">
                             <h3 class="insights-section-title">Top Artists</h3>
                             <div id="insightsTopArtists"></div>
                         </div>
-                        <div class="insights-section insights-trends-section">
+                        <div class="insights-section insights-trends-section" data-insight-tile="genre_trends">
                             <h3 class="insights-section-title">Genre Trends</h3>
                             <div class="insights-genre-chips" id="insightsGenreChips">
                                 <button class="insights-genre-chip active" data-genre="Rock">Rock</button>
@@ -1153,7 +1153,7 @@ body {
                     </div>
 
                     <!-- Longest-running labels: placeholder labels (Not On Label) are off by default -->
-                    <div class="insights-section" id="insightsLabelLongevitySection">
+                    <div class="insights-section" id="insightsLabelLongevitySection" data-insight-tile="label_longevity">
                         <div class="insights-section-header">
                             <h3 class="insights-section-title">
                                 <span class="material-symbols-outlined mr-2" style="font-size:18px;vertical-align:middle">history</span>Longest-running labels
@@ -1167,7 +1167,7 @@ body {
                     </div>
 
                     <!-- This Month in Music History -->
-                    <div class="insights-section">
+                    <div class="insights-section" data-insight-tile="this_month">
                         <h3 class="insights-section-title">
                             <span class="material-symbols-outlined mr-2" style="font-size:18px;vertical-align:middle">calendar_month</span>This Month in Music History
                         </h3>
@@ -1175,7 +1175,7 @@ body {
                     </div>
 
                     <!-- Data Completeness -->
-                    <div class="insights-section">
+                    <div class="insights-section" data-insight-tile="data_completeness">
                         <h3 class="insights-section-title">
                             <span class="material-symbols-outlined mr-2" style="font-size:18px;vertical-align:middle">checklist</span>Data Completeness
                         </h3>
@@ -1189,7 +1189,7 @@ body {
                 <!-- The Genre Atlas (strata-atlas.js): the same view as the Genres pane's, moved
                      here while this pane is open. It reads its own route, so it shows even when
                      the other insights have not been computed yet. -->
-                <div class="insights-atlas-section" id="insightsAtlasMount"></div>
+                <div class="insights-atlas-section" id="insightsAtlasMount" data-insight-tile="genre_atlas"></div>
             </div>
         </div>
 

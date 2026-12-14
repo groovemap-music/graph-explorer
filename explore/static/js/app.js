@@ -92,14 +92,7 @@ class TimelineScrubber {
             }
         });
 
-        this.resetBtn.addEventListener('click', () => {
-            this.pause();
-            this.slider.value = this.maxYear;
-            this.currentYear = null;
-            this.yearLabel.textContent = 'All';
-            this._previousGenres.clear();
-            if (this.onYearChange) this.onYearChange(null);
-        });
+        this.resetBtn.addEventListener('click', () => this.setYear(null));
 
         this.compareBtn.addEventListener('click', () => this.enterCompare());
         this.exitCompareBtn.addEventListener('click', () => this.exitCompare());
@@ -150,6 +143,34 @@ class TimelineScrubber {
         if (this.comparing) this.exitCompare();
         this.pause();
         this.container.classList.add('hidden');
+    }
+
+    /**
+     * Show the graph as it stood up to `year`, as moving the slider there would; null shows every
+     * year again, as Reset does. A year outside the catalog's range is held to its nearest end.
+     * The Ask pill's filter_graph action and its undo come through here. Returns the year shown.
+     * @param {number|null} year
+     * @returns {number|null}
+     */
+    setYear(year) {
+        if (this.comparing) this.exitCompare();
+        this.pause();
+        clearTimeout(this._debounceTimer);
+        if (year === null || year === undefined) {
+            this.slider.value = this.maxYear;
+            this.currentYear = null;
+            this.yearLabel.textContent = 'All';
+            this._previousGenres.clear();
+            if (this.onYearChange) this.onYearChange(null);
+            return null;
+        }
+        const shown = Math.max(this.minYear, Math.min(this.maxYear, year));
+        this.currentYear = shown;
+        this.slider.value = shown;
+        this.yearLabel.textContent = String(shown);
+        if (this._ready) this.container.classList.remove('hidden');
+        this._emitYearChange(shown);
+        return shown;
     }
 
     _onSliderInput() {
@@ -2098,6 +2119,29 @@ document.addEventListener('DOMContentLoaded', () => {
             connectBtn.disabled = false;
         }
     }
+
+    // The Ask pill's find_path action (nlq-handlers.js): fill both ends and run the same search
+    // the Connect button does, so the result, or the reason there is none, shows in this pane.
+    const PATH_TYPES = ['artist', 'genre', 'label', 'style'];
+    const typeLabel = (type) => type.charAt(0).toUpperCase() + type.slice(1);
+    window.pathFinder = {
+        find({ from, to, fromType: wantedFrom, toType: wantedTo }) {
+            for (const type of [wantedFrom, wantedTo]) {
+                if (!PATH_TYPES.includes(type)) {
+                    throw new Error(`Find Path connects artists, genres, labels and styles, not a ${type}`);
+                }
+            }
+            fromInput.value = from;
+            toInput.value = to;
+            fromType = wantedFrom;
+            toType = wantedTo;
+            fromId = null;
+            toId = null;
+            fromTypeBtn.textContent = typeLabel(fromType);
+            toTypeBtn.textContent = typeLabel(toType);
+            return handleConnect();
+        },
+    };
 
     connectBtn.addEventListener('click', handleConnect);
     [fromInput, toInput].forEach(el => {
