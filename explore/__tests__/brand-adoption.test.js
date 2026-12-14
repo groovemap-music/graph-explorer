@@ -24,8 +24,9 @@ describe('Label web brand adoption', () => {
 
         const manifest = JSON.parse(read(exploreDir, 'vendor-assets.json'));
         const jura = manifest.assets.find((asset) => asset.id === 'jura');
+        expect(jura.version).toBe(pkg.dependencies['@fontsource/jura']);
         expect(jura.selected_license).toBe('OFL-1.1');
-        expect(jura.license_destination).toBe('licenses/jura-5.3.0-OFL-1.1.txt');
+        expect(jura.license_destination).toBe(`licenses/jura-${jura.version}-OFL-1.1.txt`);
         expect(jura.outputs).toContain('fonts/jura/latin-300.css');
         expect(manifest.assets.some((asset) => asset.id === 'space-grotesk')).toBe(false);
 
