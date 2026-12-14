@@ -130,7 +130,8 @@ def _buffered_client(
     response.aread = AsyncMock()
     response.aclose = AsyncMock()
     client = AsyncMock(spec=httpx.AsyncClient)
-    client.build_request = MagicMock(return_value=MagicMock())
+    client.base_url = httpx.URL("http://catalog-api.invalid:8004")
+    client.build_request = MagicMock(side_effect=lambda method, url, **_: httpx.Request(method, client.base_url.join(url)))
     client.send = AsyncMock(return_value=response)
     return client, response
 

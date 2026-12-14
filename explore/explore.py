@@ -36,7 +36,9 @@ from explore.proxy_transport import (
     STREAMING_CONTENT_TYPE_PREFIX,
     STREAMING_PATHS,
     build_upstream_request,
+    has_dot_segment,
     is_streaming_path,
+    is_within_upstream_api,
     proxy_timeout,
     response_headers,
 )
@@ -248,6 +250,11 @@ def _proxy_timeout(path: str) -> httpx.Timeout:
     return proxy_timeout(path)
 
 
+def _not_found() -> JSONResponse:
+    """The same 404 FastAPI gives an unmatched route, so a refused path reveals nothing more."""
+    return JSONResponse(content={"detail": "Not Found"}, status_code=404)
+
+
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 async def proxy_api(path: str, request: Request) -> Response:
     """Proxy /api/* requests to the API service.
@@ -263,8 +270,18 @@ async def proxy_api(path: str, request: Request) -> Response:
     disabled; every other response is still read fully and returned as before.
     """
     start = time.perf_counter()
+    # The route sees the decoded path, so `/api/%2e%2e/metrics` arrives as `../metrics` and
+    # httpx would collapse `/api/../metrics` to the upstream's `/metrics`. Anything with a dot
+    # segment is not a Catalog API path: answer as an unknown route would, and never send it.
+    if has_dot_segment(path):
+        logger.warning("⚠️ Proxy refused a dot-segment path", path=path)
+        return _not_found()
     client = _get_http_client()
     req = await build_upstream_request(client, path, request)
+    # Backstop: whatever the path check missed, never send a request outside the upstream `/api/`.
+    if not is_within_upstream_api(client, req):
+        logger.warning("⚠️ Proxy refused a path outside the upstream API", path=path, upstream_path=req.url.path)
+        return _not_found()
 
     try:
         if _is_streaming_path(path):
