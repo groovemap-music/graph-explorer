@@ -44,6 +44,7 @@ from explore.proxy_transport import (
 )
 from explore.route_contract import RouteContract
 from explore.runtime_config import RuntimeConfig
+from explore.security_headers import SecurityHeadersMiddleware
 
 
 logger = structlog.get_logger(__name__)
@@ -189,6 +190,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_STATIC_DIR = Path(__file__).parent / "static"
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins or ["http://localhost:3000", "http://localhost:8003"],
@@ -196,6 +199,8 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
+# Added last so it is outermost: CORS preflights and error responses carry the headers too.
+app.add_middleware(SecurityHeadersMiddleware, static_dir=_STATIC_DIR)
 
 
 @app.get("/health")
@@ -359,7 +364,7 @@ async def proxy_api(path: str, request: Request) -> Response:
 
 
 # Serve UI — must be mounted after all API routes so /health and /api/* take priority
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
+app.mount("/", StaticFiles(directory=_STATIC_DIR, html=True), name="static")
 
 
 def main() -> None:  # pragma: no cover
