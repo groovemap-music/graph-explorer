@@ -8,8 +8,26 @@
     gap: 8px;
     z-index: 1500;
     pointer-events: none;
+    /* The visual viewport; nlq-pill.js keeps these in step with it. */
+    --nlq-viewport-left: 0px;
+    --nlq-viewport-top: 0px;
+    --nlq-viewport-width: 100vw;
+    --nlq-viewport-height: 100vh;
 }
 .nlq-pill-root > * { pointer-events: auto; }
+
+/* position: fixed measures from the layout viewport, which on a phone can be larger than what is on
+   screen: pinch zoom, an on-screen keyboard, or a page laid out wider than the screen, which once
+   put the pill 237 px below the bottom of a 390x844 phone. nlq-pill.js copies the visual viewport
+   into these properties and adds this class, so the pill sits 16 px above the bottom of what can be
+   seen. Without the visualViewport API the placement above stands. */
+.nlq-pill-root--visual {
+    inset: auto;
+    left: var(--nlq-viewport-left);
+    top: calc(var(--nlq-viewport-top) + var(--nlq-viewport-height) - 16px);
+    width: var(--nlq-viewport-width);
+    transform: translateY(-100%);
+}
 
 .nlq-pill-collapsed {
     background: var(--cyan-500);
@@ -43,8 +61,8 @@
     border-radius: 14px;
     box-shadow: 0 12px 48px color-mix(in srgb, var(--cyan-500) 40%, transparent);
     padding: 16px;
-    width: min(640px, calc(100vw - 48px));
-    max-height: min(70vh, 560px);
+    width: min(640px, calc(100% - 48px));
+    max-height: min(calc(var(--nlq-viewport-height) * 0.7), 560px);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -115,7 +133,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    max-width: min(640px, calc(100vw - 48px));
+    max-width: min(640px, calc(100% - 48px));
     background: var(--glass-bg);
     border: 1px solid color-mix(in srgb, var(--cyan-500) 40%, transparent);
     border-radius: 999px;

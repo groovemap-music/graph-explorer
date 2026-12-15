@@ -48,8 +48,32 @@ export class NlqPill {
         this.root = document.createElement('div');
         this.root.className = 'nlq-pill-root';
         mount.appendChild(this.root);
+        this._followVisualViewport();
         this._render();
         this._bindGlobalKeys();
+    }
+
+    /**
+     * Keep the pill on the part of the page that is on screen. A fixed element is placed against the
+     * layout viewport, and on a phone that can be bigger than the visual one (pinch zoom, the
+     * on-screen keyboard, a page wider than the screen), which leaves a bottom-pinned pill out of
+     * sight. The visual viewport's offset and size go into CSS properties that nlq-pill.css places
+     * the pill with.
+     */
+    _followVisualViewport() {
+        const viewport = window.visualViewport;
+        if (!viewport) return;
+        const place = () => {
+            const style = this.root.style;
+            style.setProperty('--nlq-viewport-left', `${viewport.offsetLeft}px`);
+            style.setProperty('--nlq-viewport-top', `${viewport.offsetTop}px`);
+            style.setProperty('--nlq-viewport-width', `${viewport.width}px`);
+            style.setProperty('--nlq-viewport-height', `${viewport.height}px`);
+        };
+        place();
+        this.root.classList.add('nlq-pill-root--visual');
+        viewport.addEventListener('resize', place);
+        viewport.addEventListener('scroll', place);
     }
 
     _bindGlobalKeys() {
