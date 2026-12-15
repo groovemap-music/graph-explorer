@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 AUTOMATION_REVISION = "233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
 CI_AUTOMATION_REVISION = "233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
-PYTHON_LIBRARIES_REVISION = "c440b6f8c23850ab20eb2851d4603cb63a58ce91"
+PYTHON_LIBRARIES_REVISION = "1ceb5d23dad01e7dee9cde7e0a3f357b4e5404c1"
 DESIGN_REVISION = "46763e413dcd326a5b44e68a48b82bb9278b67eb"
 E2E_PROJECTS = {"chromium", "firefox", "webkit", "iphone", "ipad"}
 EXPECTED_BROWSER_COVERAGE = [
@@ -158,6 +158,8 @@ for marker in (
 pyproject = (ROOT / "pyproject.toml").read_text()
 assert "https://github.com/groovemap-music/python-libraries.git" in pyproject
 assert PYTHON_LIBRARIES_REVISION in pyproject
+# The image installs the runtime wheel this script builds, so it must build the locked revision.
+assert f'expected="{PYTHON_LIBRARIES_REVISION}"' in (ROOT / "scripts/prepare-runtime-wheel.sh").read_text()
 
 workflow_names = {path.name.casefold() for path in (ROOT / ".github/workflows").iterdir()}
 assert not any("renovate" in name or "claude" in name for name in workflow_names)
