@@ -32,8 +32,6 @@
  * The DOM is built with createElement and textContent only, and styled through classes in
  * strata-atlas.css, so a `style-src 'self'` policy holds.
  */
-
-import { AtlasRenderer } from './strata-atlas-renderer.js';
 import { ATLAS_TABLE_HELP, AtlasTable, buildAtlasRows } from './strata-atlas-table.js';
 import {
     ATLAS_PLANES,
@@ -68,6 +66,10 @@ import {
 } from './strata-taste.js';
 import { COLLECTOR_STATES, stateLabel } from './strata-collector.js';
 import { FIT_COMPONENTS, FIT_LABELS, FIT_MARK_WORDS, LANDING_FALLBACK, paintLanding, placeLanding, planLanding } from './strata-fit.js';
+
+// three.js (about 2 MB) is imported the first time the 3D view is shown, not with the page.
+let rendererModule = null;
+const loadRendererModule = () => import('./strata-atlas-renderer.js').then((module) => (rendererModule = module));
 
 /** The panes the atlas opens in, and the element in each that holds it. */
 export const ATLAS_MOUNTS = Object.freeze({ genres: 'genreAtlasMount', insights: 'insightsAtlasMount', fit: 'fitAtlasMount' });
@@ -228,7 +230,7 @@ export class GenreAtlas {
         // deterministic slot of its style's cell (strata-master-slots.js).
         this.masterSlot = masterSlot;
         this.api = api;
-        this.createRenderer = createRenderer || ((stage) => new AtlasRenderer(stage, { cotags: (style) => this.cotags.get(style) || [] }));
+        this.createRenderer = createRenderer;
         this.setTimer = setTimer;
         this.clearTimer = clearTimer;
         this.atlas = null;
@@ -495,8 +497,21 @@ export class GenreAtlas {
         // The table builds no renderer, so it opens where WebGL does not.
         if (this.mode === 'table') return;
         if (!this.renderer) {
+            if (!this.createRenderer && !rendererModule) {
+                this.rendererLoading ??= loadRendererModule().then(
+                    () => {
+                        this.rendererLoading = null;
+                        if (this.mode !== 'table') this.startRenderer();
+                    },
+                    () => {
+                        this.rendererLoading = null;
+                        this.showMessage(NO_WEBGL);
+                    },
+                );
+                return;
+            }
             try {
-                this.renderer = this.createRenderer(this.ui.stage);
+                this.renderer = (this.createRenderer || ((stage) => new rendererModule.AtlasRenderer(stage, { cotags: (style) => this.cotags.get(style) || [] })))(this.ui.stage);
             } catch {
                 this.showMessage(NO_WEBGL);
                 return;

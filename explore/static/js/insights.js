@@ -351,27 +351,29 @@ class InsightsPanel {
             height: 250,
         };
 
-        Plotly.purge(el);
-        Plotly.newPlot(el, [trace], layout, { responsive: true, displayModeBar: false });
-        ChartTheme.track(el, () => {
-            const t = ChartTheme.colors();
-            return {
-                'xaxis.color': t.textMid,
-                'xaxis.gridcolor': t.grid,
-                'yaxis.color': t.textMid,
-                'yaxis.gridcolor': t.grid,
-                'font.color': t.textHigh,
-            };
-        }, () => {
-            const t = ChartTheme.series();
-            return {
-                update: {
-                    'line.color': t.accent,
-                    'marker.color': t.accent,
-                    fillcolor: ChartTheme.alpha(t.accent, 0.15),
-                },
-                traces: [0],
-            };
+        ChartTheme.whenPlotly(() => {
+            Plotly.purge(el);
+            Plotly.newPlot(el, [trace], layout, { responsive: true, displayModeBar: false });
+            ChartTheme.track(el, () => {
+                const t = ChartTheme.colors();
+                return {
+                    'xaxis.color': t.textMid,
+                    'xaxis.gridcolor': t.grid,
+                    'yaxis.color': t.textMid,
+                    'yaxis.gridcolor': t.grid,
+                    'font.color': t.textHigh,
+                };
+            }, () => {
+                const t = ChartTheme.series();
+                return {
+                    update: {
+                        'line.color': t.accent,
+                        'marker.color': t.accent,
+                        fillcolor: ChartTheme.alpha(t.accent, 0.15),
+                    },
+                    traces: [0],
+                };
+            });
         });
     }
 

@@ -433,7 +433,7 @@ class CreditsPanel {
             yaxis: { gridcolor: c.grid },
         };
 
-        if (typeof Plotly !== 'undefined') {
+        ChartTheme.whenPlotly(() => {
             Plotly.purge(chartEl);
             Plotly.newPlot(chartEl, traces, layout, { responsive: true, displayModeBar: false });
             ChartTheme.track(chartEl, () => {
@@ -451,7 +451,7 @@ class CreditsPanel {
                     traces: markers.map((_, i) => i),
                 };
             });
-        }
+        });
     }
 
     _renderReleaseList(credits, total = credits.length) {

@@ -26,6 +26,7 @@ from common import (
 )
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -45,6 +46,7 @@ from explore.proxy_transport import (
 from explore.route_contract import RouteContract
 from explore.runtime_config import RuntimeConfig
 from explore.security_headers import SecurityHeadersMiddleware
+from explore.static_cache import StaticCacheMiddleware
 
 
 logger = structlog.get_logger(__name__)
@@ -199,6 +201,10 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
+# Compress what compresses (the vendored scripts, CSS, HTML, JSON). Below the minimum a response is
+# sent as it is, and event streams are never compressed, so the NLQ stream still flushes per event.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(StaticCacheMiddleware)
 # Added last so it is outermost: CORS preflights and error responses carry the headers too.
 app.add_middleware(SecurityHeadersMiddleware, static_dir=_STATIC_DIR)
 
