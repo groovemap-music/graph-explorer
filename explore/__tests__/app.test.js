@@ -61,7 +61,7 @@ function setupAppDOM() {
         // App
         'searchInput', 'searchTypeBtn', 'searchBtn',
         'autocompleteDropdown', 'timelineToggleBtn',
-        'graphContainer', 'graphSvg', 'graphPlaceholder', 'graphLoading',
+        'exploreGraphStage', 'graphContainer', 'graphSvg', 'graphPlaceholder', 'graphLoading',
         'trendsChart', 'trendsPlaceholder', 'trendsLoading', 'trendsAmbiguous',
         'infoPanel', 'infoPanelBody', 'infoPanelTitle',
         'closePanelBtn',
@@ -1874,6 +1874,8 @@ describe('ExploreApp helper methods', () => {
             expect(buttons.strata.getAttribute('aria-pressed')).toBe('true');
             expect(buttons.graph.getAttribute('aria-pressed')).toBe('false');
             expect(document.getElementById('graphContainer').classList.contains('hidden')).toBe(true);
+            // The graph's row gives way, so strata has the pane's height to itself.
+            expect(document.getElementById('exploreGraphStage').classList.contains('hidden')).toBe(true);
             expect(document.getElementById('infoPanel').classList.contains('open')).toBe(false);
             expect(document.getElementById('infoPanel').classList.contains('hidden')).toBe(true);
             expect(app.strata.setBeforeYear).toHaveBeenCalledWith(1999);
@@ -1903,6 +1905,7 @@ describe('ExploreApp helper methods', () => {
             expect(app.exploreView).toBe('graph');
             expect(app.strata.hide).toHaveBeenCalled();
             expect(document.getElementById('graphContainer').classList.contains('hidden')).toBe(false);
+            expect(document.getElementById('exploreGraphStage').classList.contains('hidden')).toBe(false);
             expect(document.getElementById('infoPanel').classList.contains('hidden')).toBe(false);
             // The graph catches up with a year scrubbed while strata had the pane.
             expect(app.graph.setBeforeYear).toHaveBeenCalledWith(1999);

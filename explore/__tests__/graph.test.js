@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { loadScriptDirect } from './helpers.js';
 
 /**
@@ -887,22 +887,134 @@ describe('GraphVisualization', () => {
         });
     });
 
+    // The container changes size without the window doing so: the details panel opens beside it
+    // (gm-graph-explorer-sp7q), the timeline slides in, the pane is shown again.
     describe('_onResize', () => {
-        it('should update SVG dimensions', () => {
-            graph._onResize();
-            // Should not throw even without a simulation
+        function sizeContainer(width, height) {
+            Object.defineProperty(graph.container, 'clientWidth', { configurable: true, value: width });
+            Object.defineProperty(graph.container, 'clientHeight', { configurable: true, value: height });
+        }
+
+        // An svg selection that remembers its width and height, which the chainable mock does not.
+        function fakeSvg(width, height) {
+            const attrs = { width, height };
+            const svg = {
+                attrs,
+                attr: vi.fn((name, value) => {
+                    if (value === undefined) return attrs[name];
+                    attrs[name] = value;
+                    return svg;
+                }),
+                node: () => ({}),
+            };
+            return svg;
+        }
+
+        function mockSimulation() {
+            return { force: vi.fn().mockReturnThis(), alpha: vi.fn().mockReturnThis(), restart: vi.fn() };
+        }
+
+        beforeEach(() => {
+            globalThis.d3.zoomTransform = vi.fn().mockReturnValue({ k: 1 });
         });
 
-        it('should restart simulation when running', () => {
-            const mockSim = {
-                force: vi.fn().mockReturnThis(),
-                alpha: vi.fn().mockReturnThis(),
-                restart: vi.fn(),
-            };
-            graph.simulation = mockSim;
+        it('should not throw without a simulation', () => {
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
             graph._onResize();
-            expect(mockSim.alpha).toHaveBeenCalledWith(0.3);
-            expect(mockSim.restart).toHaveBeenCalled();
+            expect(graph.svg.attrs).toEqual({ width: 800, height: 600 });
+        });
+
+        it('should size the drawing to the container and recentre the running simulation', () => {
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
+            const sim = mockSimulation();
+            graph.simulation = sim;
+            graph._onResize();
+            expect(graph.svg.attrs).toEqual({ width: 800, height: 600 });
+            expect(globalThis.d3.forceCenter).toHaveBeenCalledWith(400, 300);
+            expect(sim.alpha).toHaveBeenCalledWith(0.3);
+            expect(sim.restart).toHaveBeenCalled();
+        });
+
+        it('should move the layout, pinned centre included, by half the change', () => {
+            // The details panel opened: the graph went from 1150 to 800 px wide.
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
+            const center = { isCenter: true, x: 575, y: 300, fx: 575, fy: 300 };
+            const child = { x: 600, y: 320, fx: null, fy: null };
+            graph.nodes = [center, child];
+            graph._onResize();
+            expect(center).toMatchObject({ x: 400, y: 300, fx: 400, fy: 300 });
+            expect(child).toMatchObject({ x: 425, y: 320, fx: null, fy: null });
+        });
+
+        it('should move the layout in the zoom\'s units', () => {
+            globalThis.d3.zoomTransform = vi.fn().mockReturnValue({ k: 2 });
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
+            const center = { isCenter: true, x: 575, y: 300, fx: 575, fy: 300 };
+            graph.nodes = [center];
+            graph._onResize();
+            expect(center.fx).toBe(575 - 87.5);
+        });
+
+        it('should keep the last real size while the graph is hidden (0 x 0)', () => {
+            sizeContainer(0, 0);
+            graph.svg = fakeSvg(800, 600);
+            const center = { isCenter: true, x: 400, y: 300, fx: 400, fy: 300 };
+            graph.nodes = [center];
+            const sim = mockSimulation();
+            graph.simulation = sim;
+            graph._onResize();
+            expect(graph.svg.attrs).toEqual({ width: 800, height: 600 });
+            expect(center.fx).toBe(400);
+            expect(sim.restart).not.toHaveBeenCalled();
+        });
+
+        it('should do nothing when the size has not changed', () => {
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(800, 600);
+            const sim = mockSimulation();
+            graph.simulation = sim;
+            graph._onResize();
+            expect(sim.restart).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('container resize observer', () => {
+        let observers;
+
+        beforeEach(() => {
+            observers = [];
+            globalThis.ResizeObserver = class {
+                constructor(callback) {
+                    this.callback = callback;
+                    this.observe = vi.fn();
+                    this.disconnect = vi.fn();
+                    observers.push(this);
+                }
+            };
+        });
+
+        afterEach(() => {
+            delete globalThis.ResizeObserver;
+        });
+
+        it('should follow the container, not only the window', () => {
+            const g = new GraphVisualization('graphContainer');
+            expect(observers).toHaveLength(1);
+            expect(observers[0].observe).toHaveBeenCalledWith(g.container);
+            const spy = vi.spyOn(g, '_onResize').mockImplementation(() => {});
+            observers[0].callback([]);
+            expect(spy).toHaveBeenCalled();
+            g.destroy();
+        });
+
+        it('should stop observing when destroyed', () => {
+            const g = new GraphVisualization('graphContainer');
+            g.destroy();
+            expect(observers[0].disconnect).toHaveBeenCalled();
         });
     });
 
