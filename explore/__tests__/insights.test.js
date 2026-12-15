@@ -128,7 +128,7 @@ describe('InsightsPanel', () => {
     });
 
     describe('load', () => {
-        it('should show empty state when no data is available', async () => {
+        it('should show the unavailable state when no insights call succeeds', async () => {
             window.apiClient = {
                 getInsightsTopArtists: vi.fn().mockResolvedValue(null),
                 getInsightsThisMonth: vi.fn().mockResolvedValue(null),
@@ -168,14 +168,14 @@ describe('InsightsPanel', () => {
         });
     });
 
-    describe('_showEmpty', () => {
+    describe('_showUnavailable', () => {
         it('should hide content and show placeholder', () => {
             const content = document.getElementById('insightsContent');
             const placeholder = document.getElementById('insightsPlaceholder');
             content.classList.remove('hidden');
             placeholder.classList.add('hidden');
 
-            window.insightsPanel._showEmpty();
+            window.insightsPanel._showUnavailable();
 
             expect(content.classList.contains('hidden')).toBe(true);
             expect(placeholder.classList.contains('hidden')).toBe(false);
@@ -525,6 +525,26 @@ describe('InsightsPanel', () => {
                 getInsightsStatus: vi.fn().mockRejectedValue(new Error('fail')),
             };
             await window.insightsPanel._checkForUpdates();
+        });
+
+        it('loads the pane once the insights answer again after a failed load', async () => {
+            window.apiClient = {
+                getInsightsTopArtists: vi.fn().mockResolvedValue(null),
+                getInsightsThisMonth: vi.fn().mockResolvedValue(null),
+                getInsightsDataCompleteness: vi.fn().mockResolvedValue(null),
+                getInsightsStatus: vi.fn().mockResolvedValue(null),
+            };
+            await window.insightsPanel.load();
+            expect(document.getElementById('insightsPlaceholder').classList.contains('hidden')).toBe(false);
+
+            const loadSpy = vi.spyOn(window.insightsPanel, 'load').mockResolvedValue(undefined);
+            window.apiClient.getInsightsStatus.mockResolvedValue({
+                statuses: [{ insight_type: 'top_artists', last_computed: '2026-01-01', status: 'completed' }],
+            });
+            await window.insightsPanel._checkForUpdates();
+
+            expect(loadSpy).toHaveBeenCalledTimes(1);
+            loadSpy.mockRestore();
         });
 
         it('should skip when status returns null', async () => {

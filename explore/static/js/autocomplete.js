@@ -12,6 +12,10 @@ class Autocomplete {
         this.minChars = 3;
         this.activeIndex = -1;
         this.results = [];
+        // What the dropdown says when there are no results to list: null (stay closed), 'empty'
+        // (the catalog has no match) or 'error' (the catalog could not be asked).
+        this.emptyState = null;
+        this.query = '';
         this.onSelect = null;
         // Request counter guarding against out-of-order responses — mirrors
         // search.js's searchRequestId (migration-regression-5fg0): the 300ms
@@ -42,6 +46,8 @@ class Autocomplete {
         const query = this.input.value.trim();
 
         if (query.length < this.minChars) {
+            // Drop any answer still in flight: it is for text the box no longer holds.
+            this._reqId++;
             this.close();
             return;
         }
@@ -53,24 +59,27 @@ class Autocomplete {
         const requestId = ++this._reqId;
         const type = window.exploreApp ? window.exploreApp.searchType : 'artist';
         let results;
+        let failed = false;
         try {
             results = await window.apiClient.autocomplete(query, type);
         } catch {
-            // A network-level fetch rejection (offline, DNS, CORS) — apiClient
-            // only converts HTTP error statuses to an empty array; a thrown
-            // fetch would otherwise leave the dropdown showing stale results
-            // forever. Treat it the same as the no-results case.
+            // An error status (the API or the proxy failing) or a fetch that never got an answer
+            // (offline, DNS). Either way nothing was searched, which is not the same as no match.
             results = [];
+            failed = true;
         }
         if (requestId !== this._reqId) return;
         this.results = results;
+        this.query = query;
+        this.emptyState = results.length ? null : (failed ? 'error' : 'empty');
         this.activeIndex = -1;
         this._render();
     }
 
     _render() {
         if (this.results.length === 0) {
-            this.close();
+            if (this.emptyState) this._renderEmpty();
+            else this.close();
             return;
         }
 
@@ -90,6 +99,19 @@ class Autocomplete {
             })
         );
 
+        this.dropdown.classList.add('show');
+    }
+
+    /** One row that is not a suggestion: say that nothing matched, or that suggestions are unavailable. */
+    _renderEmpty() {
+        const type = window.exploreApp ? window.exploreApp.searchType : 'artist';
+        const row = document.createElement('div');
+        row.className = 'autocomplete-empty';
+        row.setAttribute('role', 'status');
+        row.textContent = this.emptyState === 'error'
+            ? 'Suggestions are unavailable right now. Press Enter to search anyway.'
+            : `No ${type} matches "${this.query}". Check the spelling, or press Enter to search anyway.`;
+        this.dropdown.replaceChildren(row);
         this.dropdown.classList.add('show');
     }
 
@@ -151,5 +173,6 @@ class Autocomplete {
     close() {
         this.dropdown.classList.remove('show');
         this.activeIndex = -1;
+        this.emptyState = null;
     }
 }

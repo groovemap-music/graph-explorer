@@ -3,6 +3,14 @@ class GraphVisualization {
         this.container = document.getElementById(containerId);
         this.svg = d3.select('#graphSvg');
         this.placeholder = document.getElementById('graphPlaceholder');
+        // The empty-state slot also says why a search drew nothing (showMessage); clear() puts the
+        // invitation back.
+        this._placeholderIcon = document.getElementById('graphPlaceholderIcon');
+        this._placeholderText = document.getElementById('graphPlaceholderText');
+        this._placeholderDefault = {
+            icon: this._placeholderIcon?.textContent ?? '',
+            text: this._placeholderText?.textContent ?? '',
+        };
 
         this._state = new window.GraphSessionState();
         this._state.exposeOn(this);
@@ -674,7 +682,25 @@ class GraphVisualization {
         // constructor, and subsequent setExploreData / restoreSnapshot calls
         // do not re-register it.  Removing it here would leave the graph
         // unresponsive to window resizes after a clear() + reload cycle.
+        this._setPlaceholder(this._placeholderDefault.icon, this._placeholderDefault.text, false);
         this.placeholder.classList.remove('hidden');
+    }
+
+    /**
+     * Empty the graph and say why in the placeholder slot, e.g. that no artist has the searched
+     * name or that the catalog cannot be reached. The next clear() restores the invitation.
+     * @param {string} text - The sentence to show
+     * @param {string} [icon] - A Material Symbols ligature for the slot's icon
+     */
+    showMessage(text, icon = 'search_off') {
+        this.clear();
+        this._setPlaceholder(icon, text, true);
+    }
+
+    _setPlaceholder(icon, text, isMessage) {
+        if (this._placeholderIcon) this._placeholderIcon.textContent = icon;
+        if (this._placeholderText) this._placeholderText.textContent = text;
+        this.placeholder.classList.toggle('graph-placeholder-message', isMessage);
     }
 
     destroy() {

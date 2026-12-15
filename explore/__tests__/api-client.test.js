@@ -23,14 +23,15 @@ describe('ApiClient', () => {
             expect(results).toEqual([{ name: 'Radiohead', type: 'artist' }]);
         });
 
-        it('should return empty array on HTTP error', async () => {
+        it('rejects with the status on an HTTP error, so a failure is not read as "no matches"', async () => {
             const mockFetch = createMockFetch({
-                '/api/autocomplete': { status: 500, data: {} },
+                '/api/autocomplete': { status: 502, data: { error: 'upstream unavailable' } },
             });
             vi.stubGlobal('fetch', mockFetch);
 
-            const results = await window.apiClient.autocomplete('test', 'artist');
-            expect(results).toEqual([]);
+            const failure = window.apiClient.autocomplete('test', 'artist');
+            await expect(failure).rejects.toBeInstanceOf(window.ApiError);
+            await expect(failure).rejects.toMatchObject({ status: 502 });
         });
 
         it('should return empty array when results field is missing', async () => {
@@ -176,14 +177,24 @@ describe('ApiClient', () => {
             expect(result).toEqual(exploreData);
         });
 
-        it('should return null on HTTP error', async () => {
+        it('resolves a 404 to a failure result carrying the status', async () => {
             const mockFetch = createMockFetch({
-                '/api/explore': { status: 500 },
+                '/api/explore': { status: 404, data: { error: 'Artist not found' } },
+            });
+            vi.stubGlobal('fetch', mockFetch);
+
+            const result = await window.apiClient.explore('Radiohed', 'artist');
+            expect(result).toEqual({ failed: true, status: 404 });
+        });
+
+        it('resolves a 5xx to a failure result carrying the status', async () => {
+            const mockFetch = createMockFetch({
+                '/api/explore': { status: 502 },
             });
             vi.stubGlobal('fetch', mockFetch);
 
             const result = await window.apiClient.explore('Radiohead', 'artist');
-            expect(result).toBeNull();
+            expect(result).toEqual({ failed: true, status: 502 });
         });
     });
 

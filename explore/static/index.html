@@ -765,8 +765,8 @@ body {
                         <p class="mt-2 text-text-mid">Loading graph...</p>
                     </div>
                     <div class="graph-placeholder" id="graphPlaceholder">
-                        <span class="material-symbols-outlined icon-3x mb-3 text-text-mid">hub</span>
-                        <p class="text-text-mid">Search for an artist, genre, label, or style to start exploring</p>
+                        <span class="material-symbols-outlined icon-3x mb-3 text-text-mid" id="graphPlaceholderIcon" aria-hidden="true">hub</span>
+                        <p class="text-text-mid" id="graphPlaceholderText" role="status">Search for an artist, genre, label, or style to start exploring</p>
                     </div>
                     <div class="trends-ambiguous hidden" id="graphAmbiguous" role="region" aria-live="polite"></div>
                     <div class="compare-legend hidden" id="compareLegend">
@@ -1127,9 +1127,9 @@ body {
                     <p class="mt-2 text-text-mid">Loading insights...</p>
                 </div>
 
-                <div class="insights-placeholder" id="insightsPlaceholder">
-                    <span class="material-symbols-outlined icon-3x mb-3 text-text-mid">pie_chart</span>
-                    <p class="text-text-mid">No insights data available yet. Data will appear after the first computation cycle.</p>
+                <div class="insights-placeholder hidden" id="insightsPlaceholder">
+                    <span class="material-symbols-outlined icon-3x mb-3 text-text-mid" aria-hidden="true">cloud_off</span>
+                    <p class="text-text-mid" role="status">GrooveMap cannot load its insights right now. This pane tries again every minute while it is open.</p>
                 </div>
 
                 <div class="insights-content hidden" id="insightsContent">

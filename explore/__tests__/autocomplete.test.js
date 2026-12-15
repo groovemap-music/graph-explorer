@@ -304,14 +304,65 @@ describe('Autocomplete', () => {
             expect(instance.activeIndex).toBe(-1);
         });
 
-        it('should close the dropdown (not stay stuck) on a network-level fetch rejection (regression migration-regression-cmw0)', async () => {
+        it('drops stale results on a network-level fetch rejection and says suggestions are unavailable (migration-regression-cmw0)', async () => {
             instance.results = [{ name: 'Stale' }];
-            instance.dropdown.classList.add('show');
+            instance._render();
             window.apiClient.autocomplete.mockRejectedValue(new TypeError('Failed to fetch'));
 
             await expect(instance._search('test')).resolves.toBeUndefined();
 
             expect(instance.results).toEqual([]);
+            expect(instance.dropdown.querySelector('.autocomplete-item')).toBeNull();
+            expect(instance.dropdown.textContent).toContain('Suggestions are unavailable right now');
+        });
+
+        it('says nothing matched when the catalog answers with no suggestions', async () => {
+            window.exploreApp = { searchType: 'artist' };
+            window.apiClient.autocomplete.mockResolvedValue([]);
+
+            await instance._search('Radiohed');
+
+            expect(instance.dropdown.classList.contains('show')).toBe(true);
+            expect(instance.dropdown.querySelector('.autocomplete-item')).toBeNull();
+            const row = instance.dropdown.querySelector('.autocomplete-empty');
+            expect(row.textContent).toContain('No artist matches "Radiohed"');
+            expect(row.getAttribute('role')).toBe('status');
+        });
+
+        it('says suggestions are unavailable, not "no matches", when the API answers an error status', async () => {
+            window.apiClient.autocomplete.mockRejectedValue(Object.assign(new Error('autocomplete answered 502'), { status: 502 }));
+
+            await instance._search('Radiohead');
+
+            expect(instance.dropdown.classList.contains('show')).toBe(true);
+            expect(instance.dropdown.textContent).toContain('Suggestions are unavailable right now');
+            expect(instance.dropdown.textContent).not.toContain('No artist matches');
+        });
+
+        it('Enter on the "no matches" row still runs the full search', async () => {
+            const onSelect = vi.fn();
+            instance.onSelect = onSelect;
+            window.apiClient.autocomplete.mockResolvedValue([]);
+            instance.input.value = 'Radiohed';
+            await instance._search('Radiohed');
+
+            instance.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+            instance.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+
+            expect(onSelect).toHaveBeenCalledWith('Radiohed');
+            expect(instance.dropdown.classList.contains('show')).toBe(false);
+        });
+
+        it('drops an answer still in flight once the box is cleared below the minimum', async () => {
+            let resolve;
+            window.apiClient.autocomplete.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+            const pending = instance._search('Radiohed');
+
+            instance.input.value = '';
+            instance._onInput();
+            resolve([]);
+            await pending;
+
             expect(instance.dropdown.classList.contains('show')).toBe(false);
         });
 

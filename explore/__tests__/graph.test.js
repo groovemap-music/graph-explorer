@@ -70,6 +70,13 @@ function setupGraphDOM() {
 
     const placeholder = document.createElement('div');
     placeholder.id = 'graphPlaceholder';
+    const placeholderIcon = document.createElement('span');
+    placeholderIcon.id = 'graphPlaceholderIcon';
+    placeholderIcon.textContent = 'hub';
+    const placeholderText = document.createElement('p');
+    placeholderText.id = 'graphPlaceholderText';
+    placeholderText.textContent = 'Search for an artist, genre, label, or style to start exploring';
+    placeholder.append(placeholderIcon, placeholderText);
     document.body.appendChild(placeholder);
 
     // Control buttons
@@ -335,6 +342,18 @@ describe('GraphVisualization', () => {
             expect(placeholder.classList.contains('hidden')).toBe(false);
         });
 
+        it('puts the invitation back after a message', () => {
+            graph.showMessage('No artist named "Radiohed".', 'search_off');
+
+            graph.clear();
+
+            const placeholder = document.getElementById('graphPlaceholder');
+            expect(document.getElementById('graphPlaceholderText').textContent)
+                .toBe('Search for an artist, genre, label, or style to start exploring');
+            expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('hub');
+            expect(placeholder.classList.contains('graph-placeholder-message')).toBe(false);
+        });
+
         it('should clear expandedCategories', () => {
             graph.expandedCategories.add('test');
 
@@ -569,6 +588,31 @@ describe('GraphVisualization', () => {
 
             expect(node.fx).toBe(100);
             expect(node.fy).toBe(200);
+        });
+    });
+
+    describe('showMessage', () => {
+        it('empties the graph and says why in the placeholder slot', () => {
+            graph.nodes = [{ id: 'Radiohead' }];
+            const placeholder = document.getElementById('graphPlaceholder');
+            placeholder.classList.add('hidden');
+
+            graph.showMessage('GrooveMap cannot reach its catalog right now.', 'cloud_off');
+
+            expect(graph.nodes).toEqual([]);
+            expect(placeholder.classList.contains('hidden')).toBe(false);
+            expect(placeholder.classList.contains('graph-placeholder-message')).toBe(true);
+            expect(document.getElementById('graphPlaceholderText').textContent)
+                .toBe('GrooveMap cannot reach its catalog right now.');
+            expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('cloud_off');
+        });
+
+        it('is hidden again once a graph is drawn', () => {
+            graph.showMessage('No artist named "Radiohed".');
+
+            graph.setExploreData({ center: { id: 'Radiohead', name: 'Radiohead', type: 'artist' }, categories: [] });
+
+            expect(document.getElementById('graphPlaceholder').classList.contains('hidden')).toBe(true);
         });
     });
 

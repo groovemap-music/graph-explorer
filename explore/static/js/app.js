@@ -1158,7 +1158,13 @@ class ExploreApp {
         loading.classList.add('active');
         let loaded = false;
         try {
-            const data = await window.apiClient.explore(name, type, id);
+            let data;
+            try {
+                data = await window.apiClient.explore(name, type, id);
+            } catch {
+                // The request never got an answer (offline, DNS, the proxy gone): the catalog is out of reach.
+                data = { failed: true, status: 0 };
+            }
             if (requestId !== this._exploreRequestId) return;
             if (data?.ambiguous) {
                 // Several labels share the name: list them; picking one explores that label by id.
@@ -1166,28 +1172,33 @@ class ExploreApp {
                 return;
             }
             this._clearLabelPicker('graphAmbiguous');
-            if (data) {
-                await new Promise((resolve) => {
-                    // Set callback BEFORE setExploreData to avoid race where
-                    // all expansions complete before the callback is registered
-                    this.graph.onExpandsComplete = () => {
-                        this.graph.onExpandsComplete = null;
-                        resolve();
-                    };
-                    this.graph.setExploreData(data);
-                    // Fallback: if no expansions were needed, resolve immediately
-                    if (this.graph._pendingExpands <= 0) {
-                        this.graph.onExpandsComplete = null;
-                        resolve();
-                    }
-                });
-                if (requestId !== this._exploreRequestId) return;
-                // Decorate release nodes with ownership badges if logged in
-                await this._decorateOwnership();
-                if (requestId !== this._exploreRequestId) return;
-                loaded = true;
-                this._setExploreArtist(type === 'artist' ? data.center : null);
+            if (!data || data.failed) {
+                // Say why nothing was drawn, where the graph would be, instead of leaving the last screen up.
+                const [icon, text] = ExploreApp._exploreFailureMessage(name, type, data?.status ?? 0);
+                this.graph.showMessage(text, icon);
+                this._setExploreArtist(null);
+                return;
             }
+            await new Promise((resolve) => {
+                // Set callback BEFORE setExploreData to avoid race where
+                // all expansions complete before the callback is registered
+                this.graph.onExpandsComplete = () => {
+                    this.graph.onExpandsComplete = null;
+                    resolve();
+                };
+                this.graph.setExploreData(data);
+                // Fallback: if no expansions were needed, resolve immediately
+                if (this.graph._pendingExpands <= 0) {
+                    this.graph.onExpandsComplete = null;
+                    resolve();
+                }
+            });
+            if (requestId !== this._exploreRequestId) return;
+            // Decorate release nodes with ownership badges if logged in
+            await this._decorateOwnership();
+            if (requestId !== this._exploreRequestId) return;
+            loaded = true;
+            this._setExploreArtist(type === 'artist' ? data.center : null);
         } finally {
             if (requestId === this._exploreRequestId) {
                 loading.classList.remove('active');
@@ -1197,6 +1208,20 @@ class ExploreApp {
         if (loaded) {
             await this.timeline.init();
         }
+    }
+
+    /**
+     * What to say when an explore call drew nothing, by the status it answered with (0: no answer).
+     * @returns {[string, string]} a Material Symbols icon and the sentence
+     */
+    static _exploreFailureMessage(name, type, status) {
+        if (status === 404) {
+            return ['search_off', `No ${type || 'entity'} named "${name}". Check the spelling, or pick a suggestion as you type.`];
+        }
+        if (status === 0 || status >= 500) {
+            return ['cloud_off', 'GrooveMap cannot reach its catalog right now. Try again in a moment.'];
+        }
+        return ['error', `GrooveMap could not explore "${name}" (error ${status}).`];
     }
 
     async _decorateOwnership() {
@@ -1945,7 +1970,13 @@ document.addEventListener('DOMContentLoaded', () => {
             dropdown.classList.remove('show');
             if (q.length < 3) return;
             debounceTimer = setTimeout(async () => {
-                const results = await window.apiClient.autocomplete(q, getType(), 8);
+                let results;
+                try {
+                    results = await window.apiClient.autocomplete(q, getType(), 8);
+                } catch {
+                    // No suggestions to offer; the path search itself reports an unreachable catalog.
+                    results = [];
+                }
                 // The visitor may have tabbed or tapped on while this was in flight. A list that opens now
                 // would stay over the buttons below, Connect included.
                 if (document.activeElement !== input) return;
