@@ -38,6 +38,8 @@ CLIENT_IDENTITY_HEADERS = frozenset(
 PROXY_SKIP_HEADERS = frozenset({"host", "content-length", "transfer-encoding"}) | CLIENT_IDENTITY_HEADERS
 STREAMING_CONTENT_TYPE_PREFIX = "text/event-stream"
 PROXY_TIMEOUT_SECONDS = 150.0
+# The largest legitimate request body is a login or consent JSON; anything bigger is refused.
+MAX_REQUEST_BODY_BYTES = 1024 * 1024
 STREAMING_PATHS = frozenset({"nlq/query"})
 SKIP_RESPONSE_HEADERS = frozenset({"content-encoding", "transfer-encoding", "content-length"})
 DOT_SEGMENTS = frozenset({".", ".."})
@@ -108,12 +110,38 @@ def encode_path(path: str) -> str:
     return "/".join(quote(segment, safe="") for segment in path.split("/"))
 
 
+class RequestBodyTooLargeError(Exception):
+    """The client's request body is over MAX_REQUEST_BODY_BYTES."""
+
+
+async def read_limited_body(request: Request, limit: int = MAX_REQUEST_BODY_BYTES) -> bytes:
+    """Read the request body, refusing one over `limit` bytes.
+
+    A declared `Content-Length` over the limit is refused before a byte is read. When the length is
+    missing (chunked) or understated, reading stops as soon as the bytes received pass the limit, so
+    memory and the upstream never see more than `limit` bytes.
+    """
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            if int(declared) > limit:
+                raise RequestBodyTooLargeError
+        except ValueError:
+            pass  # malformed length: the server rejects it; the streaming check below still bounds the read
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > limit:
+            raise RequestBodyTooLargeError
+    return bytes(body)
+
+
 async def build_upstream_request(client: httpx.AsyncClient, path: str, request: Request) -> httpx.Request:
     return client.build_request(
         method=request.method,
         url=f"/api/{encode_path(path)}",
         params=httpx.QueryParams(tuple(request.query_params.multi_items())),
-        content=await request.body(),
+        content=await read_limited_body(request),
         headers=forwarded_headers(request),
         timeout=proxy_timeout(path),
     )

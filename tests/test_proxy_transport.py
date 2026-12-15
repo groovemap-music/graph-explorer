@@ -5,11 +5,14 @@ import pytest
 from starlette.requests import Request
 
 from explore.proxy_transport import (
+    MAX_REQUEST_BODY_BYTES,
+    RequestBodyTooLargeError,
     build_upstream_request,
     encode_path,
     forwarded_headers,
     has_dot_segment,
     is_within_upstream_api,
+    read_limited_body,
     response_headers,
 )
 from explore.runtime_config import RuntimeConfig
@@ -138,3 +141,43 @@ def test_encode_path_keeps_each_segment_whole(path: str, encoded: str) -> None:
     request = httpx.AsyncClient(base_url="http://catalog-api.invalid:8004").build_request("GET", f"/api/{encoded}")
     assert request.url.path == f"/api/{path}"
     assert request.url.query == b""
+
+
+def _body_request(chunks: list[bytes], headers: list[tuple[bytes, bytes]]) -> tuple[Request, list[int]]:
+    pending = list(chunks)
+    pulled = [0]
+
+    async def receive() -> dict[str, object]:
+        pulled[0] += 1
+        chunk = pending.pop(0) if pending else b""
+        return {"type": "http.request", "body": chunk, "more_body": bool(pending)}
+
+    request = Request(
+        {"type": "http", "method": "POST", "path": "/api/x", "query_string": b"", "headers": headers},
+        receive,
+    )
+    return request, pulled
+
+
+@pytest.mark.asyncio
+async def test_read_limited_body_refuses_declared_length_before_reading() -> None:
+    request, pulled = _body_request([b"x"], [(b"content-length", str(MAX_REQUEST_BODY_BYTES + 1).encode())])
+    with pytest.raises(RequestBodyTooLargeError):
+        await read_limited_body(request)
+    assert pulled[0] == 0
+
+
+@pytest.mark.asyncio
+async def test_read_limited_body_stops_reading_at_the_limit_without_a_length() -> None:
+    chunk = b"x" * (MAX_REQUEST_BODY_BYTES // 4)
+    request, pulled = _body_request([chunk] * 64, [])
+    with pytest.raises(RequestBodyTooLargeError):
+        await read_limited_body(request)
+    assert pulled[0] <= 6
+
+
+@pytest.mark.asyncio
+async def test_read_limited_body_returns_a_body_at_the_limit() -> None:
+    body = b"x" * MAX_REQUEST_BODY_BYTES
+    request, _ = _body_request([body], [(b"content-length", str(len(body)).encode())])
+    assert await read_limited_body(request) == body
