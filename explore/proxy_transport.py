@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -76,10 +76,22 @@ def forwarded_headers(request: Request) -> dict[str, str]:
     return headers
 
 
+def encode_path(path: str) -> str:
+    """Percent-encode each segment of the decoded route path for the upstream URL.
+
+    The route receives `{path:path}` already decoded, so a `%3F` or `%23` the client sent arrives
+    as `?` or `#`. Interpolated as-is into the upstream URL, httpx read it as the start of a query
+    or fragment and cut the path there: `/api/foo%3Fadmin=1` reached the upstream as `/api/foo`.
+    Encoding every segment keeps the path whole; the upstream decodes it back to the same segments
+    the route saw and the contract was checked against.
+    """
+    return "/".join(quote(segment, safe="") for segment in path.split("/"))
+
+
 async def build_upstream_request(client: httpx.AsyncClient, path: str, request: Request) -> httpx.Request:
     return client.build_request(
         method=request.method,
-        url=f"/api/{path}",
+        url=f"/api/{encode_path(path)}",
         params=httpx.QueryParams(tuple(request.query_params.multi_items())),
         content=await request.body(),
         headers=forwarded_headers(request),
