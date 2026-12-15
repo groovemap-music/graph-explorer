@@ -42,6 +42,7 @@ from explore.proxy_transport import (
     proxy_timeout,
     response_headers,
 )
+from explore.route_contract import RouteContract
 from explore.runtime_config import RuntimeConfig
 
 
@@ -64,6 +65,9 @@ STARTUP_BANNER = r"""
 _runtime_config = RuntimeConfig.from_environment()
 _cors_origins = list(_runtime_config.cors_origins) if _runtime_config.cors_origins else None
 _api_base_url = _runtime_config.api_base_url
+# Loaded at import, so a build that ships without the contract fails to start instead of serving
+# an open proxy. The route answers 404 for every method and path pair the contract does not list.
+_route_contract = RouteContract.load()
 
 
 # Domain metric: the full duration of an /api/* proxy request, including the complete SSE
@@ -255,7 +259,12 @@ def _not_found() -> JSONResponse:
     return JSONResponse(content={"detail": "Not Found"}, status_code=404)
 
 
-@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+# Every method reaches the handler, so a pair the contract does not declare gets the same 404 as
+# an unknown path rather than a 405 that would confirm the path exists.
+PROXY_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
+
+
+@app.api_route("/api/{path:path}", methods=PROXY_METHODS)
 async def proxy_api(path: str, request: Request) -> Response:
     """Proxy /api/* requests to the API service.
 
@@ -275,6 +284,11 @@ async def proxy_api(path: str, request: Request) -> Response:
     # segment is not a Catalog API path: answer as an unknown route would, and never send it.
     if has_dot_segment(path):
         logger.warning("⚠️ Proxy refused a dot-segment path", path=path)
+        return _not_found()
+    # Only the operations the promoted catalog-api contract declares are forwarded; the rest of
+    # the upstream `/api/` tree (admin, internal, methods the browser never sends) is not public.
+    if not _route_contract.allows(request.method, path):
+        logger.info("🚫 Proxy refused an operation outside the Catalog API contract", method=request.method, path=path)
         return _not_found()
     client = _get_http_client()
     req = await build_upstream_request(client, path, request)

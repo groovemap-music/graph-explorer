@@ -112,7 +112,7 @@ def _isolated_app() -> FastAPI:
     never asked to double-instrument the shared `service.app` singleton other test modules
     reuse."""
     app = FastAPI(default_response_class=service.JSONResponse)
-    app.add_api_route("/api/{path:path}", service.proxy_api, methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+    app.add_api_route("/api/{path:path}", service.proxy_api, methods=service.PROXY_METHODS)
     app.mount("/", StaticFiles(directory=Path(service.__file__).parent / "static", html=True), name="static")
     return app
 

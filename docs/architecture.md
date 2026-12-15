@@ -42,6 +42,10 @@ flowchart LR
   `SettingsState`; `ApiClient` delegates fetch/session mechanics to `ApiTransport`.
 - `contracts/catalog-api/graph-explorer/v1/` is a promoted producer contract. Validation ensures
   every browser API route remains represented without importing another repository's source.
+  The proxy enforces it too: `route_contract.py` loads `routes.json` at startup (the wheel carries
+  a byte-identical copy) and the `/api/{path:path}` route answers `404` for any method and path
+  pair it does not declare. Each path segment is re-encoded before it is forwarded, so
+  `catalog-api` routes on the same segments the contract was checked against.
 - The image and wheel are built entirely from this repository plus the exact reviewed
   `python-libraries` commit prepared as a wheel before the isolated image build.
 

@@ -25,6 +25,12 @@ def _instructions() -> list[str]:
     return instructions
 
 
+def test_image_build_receives_the_route_contract_the_proxy_enforces() -> None:
+    # The wheel force-includes the contract from this path, and the proxy will not start without it.
+    assert "COPY contracts/catalog-api/graph-explorer/v1/routes.json ./contracts/catalog-api/graph-explorer/v1/routes.json" in DOCKERFILE
+    assert "contracts" not in (ROOT / ".dockerignore").read_text().split()
+
+
 def test_image_metadata_uses_repository_name() -> None:
     assert 'org.opencontainers.image.title="graph-explorer"' in DOCKERFILE
     assert "github.com/groovemap-music/graph-explorer" in DOCKERFILE

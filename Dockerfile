@@ -22,6 +22,7 @@ WORKDIR /app
 COPY .build/runtime/*.whl /wheels/
 COPY pyproject.toml README.md LICENSE NOTICE COMMERCIAL-LICENSING.md BRAND-NOTICE.md ./
 COPY explore/ ./explore/
+COPY contracts/catalog-api/graph-explorer/v1/routes.json ./contracts/catalog-api/graph-explorer/v1/routes.json
 COPY --from=css-builder /build/explore/static/tailwind.css ./explore/static/tailwind.css
 COPY --from=css-builder /build/explore/static/vendor/ ./explore/static/vendor/
 # Runtime set comes from uv.lock: hashed export for the install, unhashed export baked into the

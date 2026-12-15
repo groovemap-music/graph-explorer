@@ -4,7 +4,14 @@ import httpx
 import pytest
 from starlette.requests import Request
 
-from explore.proxy_transport import build_upstream_request, forwarded_headers, has_dot_segment, is_within_upstream_api, response_headers
+from explore.proxy_transport import (
+    build_upstream_request,
+    encode_path,
+    forwarded_headers,
+    has_dot_segment,
+    is_within_upstream_api,
+    response_headers,
+)
 from explore.runtime_config import RuntimeConfig
 
 
@@ -89,3 +96,20 @@ def test_has_dot_segment_decodes_before_checking(path: str, expected: bool) -> N
 def test_is_within_upstream_api_requires_the_base_api_prefix(upstream_base: str, url: str, expected: bool) -> None:
     client = httpx.AsyncClient(base_url=upstream_base)
     assert is_within_upstream_api(client, httpx.Request("GET", url)) is expected
+
+
+@pytest.mark.parametrize(
+    ("path", "encoded"),
+    [
+        ("search", "search"),
+        ("credits/person/a?admin=1#frag", "credits/person/a%3Fadmin%3D1%23frag"),
+        ("credits/person/Björk", "credits/person/Bj%C3%B6rk"),
+        ("credits/person/a b+c&d;e", "credits/person/a%20b%2Bc%26d%3Be"),
+        ("credits/person/%2e%2e", "credits/person/%252e%252e"),
+    ],
+)
+def test_encode_path_keeps_each_segment_whole(path: str, encoded: str) -> None:
+    assert encode_path(path) == encoded
+    request = httpx.AsyncClient(base_url="http://catalog-api.invalid:8004").build_request("GET", f"/api/{encoded}")
+    assert request.url.path == f"/api/{path}"
+    assert request.url.query == b""
