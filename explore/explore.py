@@ -36,6 +36,7 @@ from explore.proxy_transport import (
     PROXY_TIMEOUT_SECONDS,
     STREAMING_CONTENT_TYPE_PREFIX,
     STREAMING_PATHS,
+    RequestBodyTooLargeError,
     build_upstream_request,
     has_dot_segment,
     is_streaming_path,
@@ -304,7 +305,11 @@ async def proxy_api(path: str, request: Request) -> Response:
         logger.info("🚫 Proxy refused an operation outside the Catalog API contract", method=request.method, path=path)
         return _not_found()
     client = _get_http_client()
-    req = await build_upstream_request(client, path, request)
+    try:
+        req = await build_upstream_request(client, path, request)
+    except RequestBodyTooLargeError:
+        logger.warning("⚠️ Proxy refused an oversized request body", path=path)
+        return JSONResponse(content={"error": "Request body too large"}, status_code=413)
     # Backstop: whatever the path check missed, never send a request outside the upstream `/api/`.
     if not is_within_upstream_api(client, req):
         logger.warning("⚠️ Proxy refused a path outside the upstream API", path=path, upstream_path=req.url.path)

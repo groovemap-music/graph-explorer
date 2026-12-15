@@ -137,3 +137,27 @@ async def test_proxied_json_is_forwarded_byte_for_byte(monkeypatch: pytest.Monke
         response = await _get("/api/search")
 
     assert response.content == body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chunked", [False, True])
+async def test_proxy_refuses_an_oversized_request_body_without_calling_upstream(monkeypatch: pytest.MonkeyPatch, chunked: bool) -> None:
+    calls: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    big = b"x" * (2 * 1024 * 1024)
+
+    async def chunks():
+        for i in range(0, len(big), 65536):
+            yield big[i : i + 65536]
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://catalog") as upstream:
+        monkeypatch.setattr(service, "_http_client", upstream)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=service.app), base_url="http://explorer") as client:
+            response = await client.post("/api/auth/login", content=chunks() if chunked else big)
+
+    assert response.status_code == 413
+    assert calls == []
