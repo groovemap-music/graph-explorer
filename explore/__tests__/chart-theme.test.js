@@ -63,4 +63,64 @@ describe('ChartTheme', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(globalThis.Plotly.restyle).toHaveBeenCalledWith(el, next.update, next.traces);
     });
+
+    describe('whenPlotly', () => {
+        const scripts = () => [...document.head.querySelectorAll('script[src$="plotly.min.js"]')];
+
+        beforeEach(() => {
+            delete globalThis.Plotly;
+            scripts().forEach((script) => script.remove());
+        });
+
+        it('runs the callback at once when Plotly is already loaded', () => {
+            globalThis.Plotly = { marker: true, relayout() {}, restyle() {} };
+            const callback = vi.fn();
+            window.ChartTheme.whenPlotly(callback);
+            expect(callback).toHaveBeenCalledWith(globalThis.Plotly);
+            expect(scripts()).toHaveLength(0);
+        });
+
+        it('loads Plotly once on first use and runs queued callbacks in order when it arrives', () => {
+            const order = [];
+            window.ChartTheme.whenPlotly(() => order.push('first'));
+            window.ChartTheme.whenPlotly(() => order.push('second'));
+            expect(order).toEqual([]);
+            expect(scripts()).toHaveLength(1);
+            expect(scripts()[0].getAttribute('src')).toBe('vendor/plotly.min.js');
+
+            globalThis.Plotly = { marker: true, relayout() {}, restyle() {} };
+            scripts()[0].dispatchEvent(new Event('load'));
+            expect(order).toEqual(['first', 'second']);
+
+            window.ChartTheme.whenPlotly(() => order.push('third'));
+            expect(order).toEqual(['first', 'second', 'third']);
+            expect(scripts()).toHaveLength(1);
+        });
+
+        it('keeps running the queue when one callback throws', () => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const after = vi.fn();
+            window.ChartTheme.whenPlotly(() => {
+                throw new Error('boom');
+            });
+            window.ChartTheme.whenPlotly(after);
+            globalThis.Plotly = { relayout() {}, restyle() {} };
+            scripts()[0].dispatchEvent(new Event('load'));
+            expect(after).toHaveBeenCalled();
+            error.mockRestore();
+        });
+
+        it('drops the queue when the script fails, and tries again on the next chart', () => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const lost = vi.fn();
+            window.ChartTheme.whenPlotly(lost);
+            scripts()[0].dispatchEvent(new Event('error'));
+            expect(lost).not.toHaveBeenCalled();
+            expect(scripts()).toHaveLength(0);
+
+            window.ChartTheme.whenPlotly(vi.fn());
+            expect(scripts()).toHaveLength(1);
+            error.mockRestore();
+        });
+    });
 });

@@ -151,7 +151,7 @@ class LabelTimeline {
     }
 
     render(items) {
-        if (!this._chart || typeof Plotly === 'undefined') return;
+        if (!this._chart) return;
         const { rows, currentYear } = LabelTimeline.buildModel(items, new Date().getFullYear());
         const c = ChartTheme.colors();
         const s = ChartTheme.series();
@@ -225,28 +225,30 @@ class LabelTimeline {
             hovermode: 'closest',
         };
 
-        Plotly.purge(this._chart);
-        Plotly.newPlot(this._chart, traces, layout, { responsive: true, displayModeBar: false });
-        ChartTheme.track(this._chart, () => {
-            const t = ChartTheme.colors();
-            return {
-                paper_bgcolor: t.paper,
-                plot_bgcolor: t.paper,
-                'font.color': t.textHigh,
-                'xaxis.tickfont.color': t.textMid,
-                'xaxis.gridcolor': t.grid,
-                'xaxis.linecolor': t.grid,
-                'yaxis.tickfont.color': t.textMid,
-                'yaxis.linecolor': t.grid,
-                'legend.font.color': t.textMid,
-            };
-        }, () => {
-            const t = ChartTheme.series();
-            const tc = ChartTheme.colors();
-            return {
-                update: { 'marker.color': [barColors(t), t.accent, tc.textHigh] },
-                traces: [0, 1, 2],
-            };
+        ChartTheme.whenPlotly(() => {
+            Plotly.purge(this._chart);
+            Plotly.newPlot(this._chart, traces, layout, { responsive: true, displayModeBar: false });
+            ChartTheme.track(this._chart, () => {
+                const t = ChartTheme.colors();
+                return {
+                    paper_bgcolor: t.paper,
+                    plot_bgcolor: t.paper,
+                    'font.color': t.textHigh,
+                    'xaxis.tickfont.color': t.textMid,
+                    'xaxis.gridcolor': t.grid,
+                    'xaxis.linecolor': t.grid,
+                    'yaxis.tickfont.color': t.textMid,
+                    'yaxis.linecolor': t.grid,
+                    'legend.font.color': t.textMid,
+                };
+            }, () => {
+                const t = ChartTheme.series();
+                const tc = ChartTheme.colors();
+                return {
+                    update: { 'marker.color': [barColors(t), t.accent, tc.textHigh] },
+                    traces: [0, 1, 2],
+                };
+            });
         });
     }
 }

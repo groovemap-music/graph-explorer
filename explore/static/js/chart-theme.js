@@ -7,7 +7,8 @@
  * `ChartTheme.track(el, build, restyle)` re-applies `build()` (a Plotly layout patch) to `el`
  * whenever the theme class changes, the same MutationObserver pattern the Strata renderers
  * use. The optional `restyle(el)` returns `{ update, traces }` for `Plotly.restyle`, so trace
- * colors follow the theme too.
+ * colors follow the theme too. `ChartTheme.whenPlotly(callback)` runs `callback(Plotly)` once Plotly is
+ * loaded, loading it first if no chart has needed it yet.
  */
 window.ChartTheme = (function () {
     'use strict';
@@ -62,5 +63,44 @@ window.ChartTheme = (function () {
         observers.set(el, observer);
     }
 
-    return { colors, series, alpha, track };
+    // Plotly is 4.8 MB, so it is not in the page's head. The first chart to be drawn loads it;
+    // callbacks queued meanwhile run in order the moment it is ready, and once it is loaded a
+    // callback runs at once.
+    const pending = [];
+    let loading = false;
+
+    function runWithPlotly(callback) {
+        try {
+            callback(window.Plotly);
+        } catch (error) {
+            console.error('Chart failed', error);
+        }
+    }
+
+    function whenPlotly(callback) {
+        if (typeof window.Plotly !== 'undefined') {
+            runWithPlotly(callback);
+            return;
+        }
+        pending.push(callback);
+        if (loading) return;
+        loading = true;
+        const script = document.createElement('script');
+        script.src = 'vendor/plotly.min.js';
+        script.async = true;
+        script.addEventListener('load', () => {
+            loading = false;
+            pending.splice(0).forEach(runWithPlotly);
+        });
+        script.addEventListener('error', () => {
+            // Dropped, not retried by itself: the next chart to be drawn tries again.
+            loading = false;
+            pending.length = 0;
+            script.remove();
+            console.error('Charts could not load');
+        });
+        document.head.appendChild(script);
+    }
+
+    return { colors, series, alpha, track, whenPlotly };
 })();
