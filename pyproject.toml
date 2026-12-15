@@ -69,9 +69,12 @@ artifacts = ["explore/static/tailwind.css", "explore/static/vendor"]
 
 [tool.uv]
 exclude-newer = "7 days"
+# groovemap-runtime replaced orjson (PYSEC-2026-4403 through PYSEC-2026-4406, no fixed release)
+# with Trail of Bits' patched fork. Exempt only that release from the cooldown, as the runtime does.
+exclude-newer-package = { meteorjson = "2026-12-10T00:00:00Z" }
 
 [tool.uv.sources]
-groovemap-runtime = { git = "https://github.com/groovemap-music/python-libraries.git", rev = "c440b6f8c23850ab20eb2851d4603cb63a58ce91" }
+groovemap-runtime = { git = "https://github.com/groovemap-music/python-libraries.git", rev = "1ceb5d23dad01e7dee9cde7e0a3f357b4e5404c1" }
 
 [tool.ruff]
 extend-exclude = ["docs/superpowers"]

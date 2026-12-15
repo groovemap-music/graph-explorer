@@ -1,13 +1,14 @@
-"""Graph Explorer never depends on upstream orjson itself.
+"""Graph Explorer ships no upstream orjson, directly or through groovemap-runtime.
 
-orjson up to and including 3.13.0 (the latest release as of 2026-12-14) is affected by
-PYSEC-2026-4403..4406. No first-party module needs a fast codec, so the direct dependency is
-gone and nothing replaces it: the app's own responses go through the standard library, and
-proxied catalog-api bodies are forwarded as the bytes received. Code that does come to need one
-must use meteorjson, Trail of Bits' fork with those defects fixed.
+orjson up to and including 3.13.0 (the latest release as of 2026-12-15) is affected by
+PYSEC-2026-4403..4406, and no fixed release exists. No first-party module needs a fast codec, so
+the direct dependency is gone and nothing replaces it: the app's own responses go through the
+standard library, and proxied catalog-api bodies are forwarded as the bytes received. Code that
+does come to need one must use meteorjson, Trail of Bits' fork with those defects fixed.
 
-``groovemap-runtime`` 0.1.0 still depends on orjson, so ``uv.lock`` keeps a transitive copy
-until the runtime pin moves; these tests forbid only a direct dependency and first-party use.
+``groovemap-runtime`` renders structured logs with a fast codec. Its pin is at a
+``python-libraries`` revision that uses meteorjson, so ``uv.lock`` holds no orjson at all and
+``uv run pip-audit`` (the Python half of ``just audit``) passes without an ignore.
 """
 
 from __future__ import annotations
@@ -47,10 +48,11 @@ def test_project_does_not_declare_orjson() -> None:
     assert "orjson" not in names
 
 
-def test_lock_keeps_orjson_only_as_the_runtimes_dependency() -> None:
+def test_lock_holds_no_orjson() -> None:
+    lock = _toml("uv.lock")["package"]
     dependents = {
         package["name"]
-        for package in _toml("uv.lock")["package"]
+        for package in lock
         for group in (
             package.get("dependencies", []),
             *package.get("optional-dependencies", {}).values(),
@@ -60,7 +62,14 @@ def test_lock_keeps_orjson_only_as_the_runtimes_dependency() -> None:
         if dependency["name"] == "orjson"
     }
 
-    assert dependents <= {"groovemap-runtime"}
+    assert dependents == set()
+    assert "orjson" not in {package["name"] for package in lock}
+
+
+def test_runtime_renders_logs_with_meteorjson() -> None:
+    runtime = next(package for package in _toml("uv.lock")["package"] if package["name"] == "groovemap-runtime")
+
+    assert "meteorjson" in {dependency["name"] for dependency in runtime["dependencies"]}
 
 
 def test_no_first_party_module_imports_orjson() -> None:
