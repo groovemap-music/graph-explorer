@@ -64,6 +64,13 @@ class GraphVisualization {
         // Handle resize — store reference for cleanup
         this._resizeHandler = () => this._onResize();
         window.addEventListener('resize', this._resizeHandler, { signal: this._events.signal });
+        // The container also changes size while the window does not: the details panel opens and
+        // closes beside it, the timeline slides in above it, and the pane is shown again. Follow it,
+        // so the drawing and the force layout's centre match what is on screen.
+        if (typeof window.ResizeObserver === 'function') {
+            this._resizeObserver = new window.ResizeObserver(() => this._onResize());
+            this._resizeObserver.observe(this.container);
+        }
     }
 
     _initControls() {
@@ -139,7 +146,25 @@ class GraphVisualization {
     _onResize() {
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
+        // A hidden pane or view measures 0 x 0. Keep the last real size rather than pulling the
+        // layout's centre to the corner; it is measured again when the graph is shown.
+        if (width === 0 || height === 0) return;
+        const oldWidth = Number(this.svg.attr('width')) || 0;
+        const oldHeight = Number(this.svg.attr('height')) || 0;
+        if (oldWidth === width && oldHeight === height) return;
         this.svg.attr('width', width).attr('height', height);
+        // The centre node is pinned at the old centre, so the force centre alone cannot move the
+        // drawing. Move the whole layout by half the change instead, in the zoom's units, so it stays
+        // centred in what is left of the graph (as when the details panel opens beside it).
+        const k = d3.zoomTransform(this.svg.node()).k || 1;
+        const dx = (width - oldWidth) / 2 / k;
+        const dy = (height - oldHeight) / 2 / k;
+        (this.nodes || []).forEach(n => {
+            if (n.x != null) n.x += dx;
+            if (n.y != null) n.y += dy;
+            if (n.fx != null) n.fx += dx;
+            if (n.fy != null) n.fy += dy;
+        });
         if (this.simulation) {
             this.simulation.force('center', d3.forceCenter(width / 2, height / 2));
             this.simulation.alpha(0.3).restart();
@@ -655,6 +680,8 @@ class GraphVisualization {
     destroy() {
         this._state.invalidate();
         this._events.abort();
+        this._resizeObserver?.disconnect();
+        this._resizeObserver = null;
         clearTimeout(this._renderTimeout);
         this._renderTimeout = null;
         if (this.simulation) {

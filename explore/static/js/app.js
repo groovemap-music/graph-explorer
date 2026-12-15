@@ -1291,8 +1291,10 @@ class ExploreApp {
             button.setAttribute('aria-pressed', String(on));
         });
         const strata = view !== 'graph';
+        // The graph and its details panel share one row of the pane (#exploreGraphStage); strata
+        // takes the row's place, and has its own details panel.
+        document.getElementById('exploreGraphStage')?.classList.toggle('hidden', strata);
         document.getElementById('graphContainer')?.classList.toggle('hidden', strata);
-        // The graph's details panel belongs to the graph; strata has its own.
         document.getElementById('infoPanel')?.classList.toggle('hidden', strata);
         if (strata) {
             document.getElementById('infoPanel')?.classList.remove('open');

@@ -724,66 +724,83 @@ body {
                     </button>
                 </div>
             </div>
-            <div class="graph-container" id="graphContainer">
-                <svg id="graphSvg"></svg>
-                <div class="graph-legend" id="graphLegend">
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-artist)"></span>Artist</div>
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-release)"></span>Release</div>
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-label)"></span>Label</div>
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-genre)"></span>Genre/Style</div>
-                    <div class="legend-item"><span class="legend-dot legend-rect" style="background:var(--node-category)"></span>Category</div>
-                </div>
-                <div class="graph-controls" id="graphControls">
-                    <button class="graph-control-btn" id="zoomInBtn" title="Zoom in">
-                        <span class="material-symbols-outlined">add</span>
-                    </button>
-                    <button class="graph-control-btn" id="zoomOutBtn" title="Zoom out">
-                        <span class="material-symbols-outlined">remove</span>
-                    </button>
-                    <button class="graph-control-btn" id="zoomResetBtn" title="Reset zoom">
-                        <span class="material-symbols-outlined">fit_screen</span>
-                    </button>
-                    <button class="graph-control-btn" id="fullscreenBtn" title="Fullscreen">
-                        <span class="material-symbols-outlined">fullscreen</span>
-                    </button>
-                    <button class="graph-control-btn" id="shareBtn" title="Share graph">
-                        <span class="material-symbols-outlined">share</span>
-                    </button>
-                    <button class="graph-control-btn hidden" id="timelineToggleBtn" title="Toggle timeline">
-                        <span class="material-symbols-outlined">timeline</span>
-                    </button>
-                </div>
-                <div class="share-toast" id="shareToast">
-                    <span id="shareToastMsg">Link copied!</span>
-                </div>
-                <div class="loading-overlay" id="graphLoading">
-                    <div class="spinner" role="status"></div>
-                    <p class="mt-2 text-text-mid">Loading graph...</p>
-                </div>
-                <div class="graph-placeholder" id="graphPlaceholder">
-                    <span class="material-symbols-outlined icon-3x mb-3 text-text-mid">hub</span>
-                    <p class="text-text-mid">Search for an artist, genre, label, or style to start exploring</p>
-                </div>
-                <div class="trends-ambiguous hidden" id="graphAmbiguous" role="region" aria-live="polite"></div>
-                <div class="compare-legend hidden" id="compareLegend">
-                    <button class="compare-legend-close" id="compareLegendClose" title="Hide legend">
-                        <span class="material-symbols-outlined" style="font-size:14px">close</span>
-                    </button>
-                    <div class="compare-legend-item">
-                        <span class="compare-legend-swatch compare-swatch-both"></span>
-                        <span>Both years</span>
+            <!-- The graph and its details panel, side by side below the view toggle. From 768 px the
+                 panel is a column on the graph's right; under that it is a sheet over the graph's
+                 bottom (styles.css, .explore-graph-stage). -->
+            <div class="explore-graph-stage" id="exploreGraphStage">
+                <div class="graph-container" id="graphContainer">
+                    <svg id="graphSvg"></svg>
+                    <div class="graph-legend" id="graphLegend">
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-artist)"></span>Artist</div>
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-release)"></span>Release</div>
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-label)"></span>Label</div>
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-genre)"></span>Genre/Style</div>
+                        <div class="legend-item"><span class="legend-dot legend-rect" style="background:var(--node-category)"></span>Category</div>
                     </div>
-                    <div class="compare-legend-item">
-                        <span class="compare-legend-swatch compare-swatch-only-a"></span>
-                        <span>Year A only</span>
+                    <div class="graph-controls" id="graphControls">
+                        <button class="graph-control-btn" id="zoomInBtn" title="Zoom in">
+                            <span class="material-symbols-outlined">add</span>
+                        </button>
+                        <button class="graph-control-btn" id="zoomOutBtn" title="Zoom out">
+                            <span class="material-symbols-outlined">remove</span>
+                        </button>
+                        <button class="graph-control-btn" id="zoomResetBtn" title="Reset zoom">
+                            <span class="material-symbols-outlined">fit_screen</span>
+                        </button>
+                        <button class="graph-control-btn" id="fullscreenBtn" title="Fullscreen">
+                            <span class="material-symbols-outlined">fullscreen</span>
+                        </button>
+                        <button class="graph-control-btn" id="shareBtn" title="Share graph">
+                            <span class="material-symbols-outlined">share</span>
+                        </button>
+                        <button class="graph-control-btn hidden" id="timelineToggleBtn" title="Toggle timeline">
+                            <span class="material-symbols-outlined">timeline</span>
+                        </button>
                     </div>
-                    <div class="compare-legend-item">
-                        <span class="compare-legend-swatch compare-swatch-only-b"></span>
-                        <span>Year B only</span>
+                    <div class="share-toast" id="shareToast">
+                        <span id="shareToastMsg">Link copied!</span>
+                    </div>
+                    <div class="loading-overlay" id="graphLoading">
+                        <div class="spinner" role="status"></div>
+                        <p class="mt-2 text-text-mid">Loading graph...</p>
+                    </div>
+                    <div class="graph-placeholder" id="graphPlaceholder">
+                        <span class="material-symbols-outlined icon-3x mb-3 text-text-mid">hub</span>
+                        <p class="text-text-mid">Search for an artist, genre, label, or style to start exploring</p>
+                    </div>
+                    <div class="trends-ambiguous hidden" id="graphAmbiguous" role="region" aria-live="polite"></div>
+                    <div class="compare-legend hidden" id="compareLegend">
+                        <button class="compare-legend-close" id="compareLegendClose" title="Hide legend">
+                            <span class="material-symbols-outlined" style="font-size:14px">close</span>
+                        </button>
+                        <div class="compare-legend-item">
+                            <span class="compare-legend-swatch compare-swatch-both"></span>
+                            <span>Both years</span>
+                        </div>
+                        <div class="compare-legend-item">
+                            <span class="compare-legend-swatch compare-swatch-only-a"></span>
+                            <span>Year A only</span>
+                        </div>
+                        <div class="compare-legend-item">
+                            <span class="compare-legend-swatch compare-swatch-only-b"></span>
+                            <span>Year B only</span>
+                        </div>
+                    </div>
+                    <div class="compare-same-year-hint hidden" id="compareSameYearHint">
+                        Select different years to compare
                     </div>
                 </div>
-                <div class="compare-same-year-hint hidden" id="compareSameYearHint">
-                    Select different years to compare
+                <!-- Info panel: the graph's node details -->
+                <div class="info-panel" id="infoPanel">
+                    <div class="info-panel-header">
+                        <h5 id="infoPanelTitle">Details</h5>
+                        <button class="btn-outline-secondary btn-sm" id="closePanelBtn" aria-label="Close details">
+                            <span class="material-symbols-outlined" style="font-size:18px">close</span>
+                        </button>
+                    </div>
+                    <div class="info-panel-body" id="infoPanelBody">
+                        <p class="text-text-mid">Click a node to see details</p>
+                    </div>
                 </div>
             </div>
             <!-- Discography Strata (strata-explore.js). The renderer adds its canvas and labels
@@ -849,18 +866,6 @@ body {
                         <nav class="strata-trail" id="strataTrail" aria-label="Drill-down" hidden></nav>
                         <div id="strataSelection" aria-live="polite"></div>
                     </aside>
-                </div>
-            </div>
-            <!-- Info panel -->
-            <div class="info-panel" id="infoPanel">
-                <div class="info-panel-header">
-                    <h5 id="infoPanelTitle">Details</h5>
-                    <button class="btn-outline-secondary btn-sm" id="closePanelBtn">
-                        <span class="material-symbols-outlined" style="font-size:18px">close</span>
-                    </button>
-                </div>
-                <div class="info-panel-body" id="infoPanelBody">
-                    <p class="text-text-mid">Click a node to see details</p>
                 </div>
             </div>
         </div>

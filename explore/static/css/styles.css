@@ -569,9 +569,23 @@
     flex-direction: column;
 }
 
+/* The graph and its details panel share what the Explore pane leaves below the view toggle and the
+   timeline, as a row. The pane itself is a column, so a panel placed in it went under the graph and,
+   even closed, took its full height from it. From 768 px the panel is a column on the graph's right
+   and the graph narrows when it opens; under 768 px it is a sheet over the bottom of the graph. */
+.explore-graph-stage {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+}
+
 /* Graph container */
 .graph-container {
     flex: 1;
+    min-width: 0;
     position: relative;
     overflow: hidden;
 }
@@ -744,6 +758,27 @@ select option {
     margin-bottom: 0;
 }
 
+/* A landscape phone leaves the graph about 200 px of height. A column of six 36 px controls would run
+   off its bottom, so they line up along its top, and the legend tightens. */
+@media (max-height: 500px) {
+    .graph-controls {
+        top: 10px;
+        right: 10px;
+        flex-direction: row;
+    }
+
+    .graph-legend {
+        bottom: 10px;
+        left: 10px;
+        padding: 6px 10px;
+        font-size: 12px;
+    }
+
+    .legend-item {
+        margin-bottom: 2px;
+    }
+}
+
 .legend-dot {
     width: 12px;
     height: 12px;
@@ -755,29 +790,74 @@ select option {
     border-radius: 3px;
 }
 
-/* Info panel */
+/* Info panel: a column on the graph's right (see .explore-graph-stage). Closed, it has no width and
+   no border, and is hidden once it has slid shut, so it neither draws a line beside the graph nor
+   keeps its buttons in the tab order. */
 .info-panel {
     width: 0;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     background-color: var(--card-bg);
-    border-left: 1px solid var(--border-color);
-    transition: width 0.3s ease;
-    flex-shrink: 0;
+    border-left: 0 solid var(--border-color);
+    visibility: hidden;
+    transition: width 0.3s ease, border-left-width 0s linear 0.3s, visibility 0s linear 0.3s;
 }
 
 .info-panel.open {
     width: 350px;
+    border-left-width: 1px;
+    visibility: visible;
+    transition: width 0.3s ease;
+}
+
+/* Under 768 px a 350 px column would leave the graph a sliver, so the panel is a sheet that slides up
+   over the bottom of the graph instead, inside the pane and above the footer. */
+@media (max-width: 767.98px) {
+    .info-panel {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 20;
+        width: auto;
+        max-height: 65%;
+        border-left: 0;
+        border-top: 1px solid var(--border-color);
+        border-radius: 12px 12px 0 0;
+        box-shadow: 0 -8px 24px rgb(0 0 0 / 35%);
+        transform: translateY(100%);
+        transition: transform 0.3s ease, visibility 0s linear 0.3s;
+    }
+
+    .info-panel.open {
+        width: auto;
+        border-left-width: 0;
+        transform: translateY(0);
+        transition: transform 0.3s ease;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .info-panel,
+    .info-panel.open {
+        transition: none;
+    }
 }
 
 .info-panel-header {
     display: flex;
+    flex-shrink: 0;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 16px;
     border-bottom: 1px solid var(--border-color);
 }
 
 .info-panel-header h5 {
+    min-width: 0;
     margin: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -785,9 +865,10 @@ select option {
 }
 
 .info-panel-body {
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 16px;
     overflow-y: auto;
-    height: calc(100% - 60px);
 }
 
 .detail-section {
@@ -1006,10 +1087,6 @@ select option {
 @media (max-width: 768px) {
     .search-container {
         width: 250px;
-    }
-
-    .info-panel.open {
-        width: 280px;
     }
 }
 
