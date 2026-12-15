@@ -34,7 +34,9 @@ and otherwise logs to the console with one warning. Set `LOG_FILE` to choose ano
 empty value to disable the file sink.
 
 Open <http://localhost:8006>. `GET /health` on that port, and on `8007`, reports that the process
-is up. Browser requests under `/api/*` are forwarded to `API_BASE_URL`. See the
+is up. Browser requests under `/api/*` are forwarded to `API_BASE_URL`. Behind a reverse proxy, set
+`FORWARDED_ALLOW_IPS` to the proxy's address so `catalog-api` sees each visitor's own address
+([Behind a reverse proxy](docs/configuration.md#behind-a-reverse-proxy)). See the
 [configuration guide](docs/configuration.md) for every setting.
 
 ```mermaid
