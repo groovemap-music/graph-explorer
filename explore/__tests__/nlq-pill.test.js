@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent } from '@testing-library/dom';
 import { NlqPill } from '../static/js/nlq-pill.js';
 
@@ -362,5 +362,78 @@ describe('NlqPill state machine', () => {
         pill.setLoading();
         pill.setAnswer({ summary: 'y' });
         expect(document.querySelectorAll('[data-testid="nlq-followup-chip"]')).toHaveLength(0);
+    });
+});
+
+// A fixed element is placed against the layout viewport, which on a phone can be bigger than what
+// is on screen (pinch zoom, the on-screen keyboard, a page laid out wider than the screen). The
+// pill follows the visual viewport instead (gm-graph-explorer-uklb).
+describe('NlqPill follows the visual viewport', () => {
+    function fakeViewport(rect) {
+        const viewport = new EventTarget();
+        Object.assign(viewport, rect);
+        vi.stubGlobal('visualViewport', viewport);
+        return viewport;
+    }
+
+    function placement(root) {
+        const style = root.style;
+        return {
+            left: style.getPropertyValue('--nlq-viewport-left'),
+            top: style.getPropertyValue('--nlq-viewport-top'),
+            width: style.getPropertyValue('--nlq-viewport-width'),
+            height: style.getPropertyValue('--nlq-viewport-height'),
+        };
+    }
+
+    beforeEach(() => {
+        document.body.replaceChildren();
+        const mount = document.createElement('div');
+        mount.id = 'nlqPillMount';
+        document.body.appendChild(mount);
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('places the pill on the visual viewport when it mounts', () => {
+        fakeViewport({ offsetLeft: 0, offsetTop: 0, width: 390, height: 844 });
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        const root = document.querySelector('.nlq-pill-root');
+        expect(root.classList.contains('nlq-pill-root--visual')).toBe(true);
+        expect(placement(root)).toEqual({ left: '0px', top: '0px', width: '390px', height: '844px' });
+    });
+
+    it('moves with the visual viewport when the keyboard opens or the page is zoomed', () => {
+        const viewport = fakeViewport({ offsetLeft: 0, offsetTop: 0, width: 390, height: 844 });
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        const root = document.querySelector('.nlq-pill-root');
+
+        // The on-screen keyboard takes the bottom of the screen.
+        viewport.height = 508;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(placement(root)).toEqual({ left: '0px', top: '0px', width: '390px', height: '508px' });
+
+        // Zoomed in and panned: the visible part starts inside the page.
+        Object.assign(viewport, { offsetLeft: 120, offsetTop: 300, width: 195, height: 422 });
+        viewport.dispatchEvent(new Event('scroll'));
+        expect(placement(root)).toEqual({ left: '120px', top: '300px', width: '195px', height: '422px' });
+
+        // Re-rendering the pill keeps the placement.
+        pill.expand();
+        expect(root.classList.contains('nlq-pill-root--visual')).toBe(true);
+        expect(placement(root).top).toBe('300px');
+    });
+
+    it('keeps the plain fixed placement where there is no visual viewport API', () => {
+        vi.stubGlobal('visualViewport', undefined);
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        const root = document.querySelector('.nlq-pill-root');
+        expect(root.classList.contains('nlq-pill-root--visual')).toBe(false);
+        expect(placement(root).top).toBe('');
     });
 });
