@@ -29,7 +29,7 @@ The service exposes these entry points:
 | `graph-explorer` | Installed console command resolving to `explore.explore:main`. |
 | `GET /` | Static browser application and versioned assets. |
 | `GET /health` | Main-process health response. |
-| `/api/{path:path}` | Same-origin proxy supporting `GET`, `POST`, `PUT`, `DELETE`, and `PATCH`. |
+| `/api/{path:path}` | Same-origin proxy for the operations the promoted Catalog API contract declares (`contracts/catalog-api/graph-explorer/v1/routes.json`). Any other method and path pair gets `404` and never reaches `catalog-api`. |
 | `GET :8007/health` | Dedicated process-health server used by the image health check. |
 
 `nlq/query` is the only streaming upstream path. It has no body read deadline so a valid SSE

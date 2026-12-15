@@ -102,6 +102,7 @@ build: web-build
 
 artifact-check: build
     uv run python scripts/check-vendor-artifacts.py dist/*.whl
+    uv run python scripts/check-contracts.py --wheel dist/*.whl
 
 install-check: build
     bash scripts/install-check.sh
