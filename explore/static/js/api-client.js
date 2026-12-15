@@ -1,3 +1,12 @@
+/** An API answer with an error status, for the calls that reject rather than resolve to a fallback. */
+class ApiError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status;
+    }
+}
+
 class ApiClient {
     constructor(transport = new window.ApiTransport()) {
         this._transport = transport;
@@ -24,15 +33,19 @@ class ApiClient {
 
     /**
      * Autocomplete search.
+     *
+     * An HTTP error rejects with an `ApiError` carrying the status, so a caller can tell "nothing
+     * matches" (an empty array) from "the catalog could not be asked" — the two need different words.
      * @param {string} query - Search query
      * @param {string} type - Entity type (artist, genre, label, style)
      * @param {number} limit - Max results
      * @returns {Promise<Array>} Search results
+     * @throws {ApiError} when the API answers with an error status
      */
     async autocomplete(query, type, limit = 10) {
         const params = new URLSearchParams({ q: query, type, limit: String(limit) });
         const response = await this._transport.fetch(`/api/autocomplete?${params}`);
-        if (!response.ok) return [];
+        if (!response.ok) throw new ApiError(response.status, `autocomplete answered ${response.status}`);
         const data = await this._transport.readJson(response);
         return data.results || [];
     }
@@ -45,16 +58,20 @@ class ApiClient {
      * predate the id parameter. A 409 (a bare label name matched several labels) resolves to
      * `{ ambiguous: true, name, candidates: [{id, name}] }`.
      *
+     * Any other error status resolves to `{ failed: true, status }`, so the caller can say why
+     * nothing was drawn: a 404 means no entity has that name, a 5xx that the catalog (or the proxy
+     * in front of it) is unavailable.
+     *
      * @param {string} name - Entity name
      * @param {string} type - Entity type
      * @param {string|null} [id] - Label node id (type=label only)
-     * @returns {Promise<Object|null>} Explore data, an ambiguity result, or null
+     * @returns {Promise<Object>} Explore data, an ambiguity result, or a failure result
      */
     async explore(name, type, id = null) {
         const params = new URLSearchParams(this._labelQuery({ name, type }, type, id));
         const response = await this._transport.fetch(`/api/explore?${params}`);
         if (response.status === 409) return this._readAmbiguity(response, name);
-        if (!response.ok) return null;
+        if (!response.ok) return { failed: true, status: response.status };
         return this._transport.readJson(response);
     }
 
@@ -1230,4 +1247,5 @@ class ApiClient {
 }
 
 // Global instance
+window.ApiError = ApiError;
 window.apiClient = new ApiClient();

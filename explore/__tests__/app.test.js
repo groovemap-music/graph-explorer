@@ -61,7 +61,8 @@ function setupAppDOM() {
         // App
         'searchInput', 'searchTypeBtn', 'searchBtn',
         'autocompleteDropdown', 'timelineToggleBtn',
-        'exploreGraphStage', 'graphContainer', 'graphSvg', 'graphPlaceholder', 'graphLoading',
+        'exploreGraphStage', 'graphContainer', 'graphSvg', 'graphPlaceholder', 'graphPlaceholderIcon',
+        'graphPlaceholderText', 'graphLoading',
         'trendsChart', 'trendsPlaceholder', 'trendsLoading', 'trendsAmbiguous',
         'infoPanel', 'infoPanelBody', 'infoPanelTitle',
         'closePanelBtn',
@@ -2448,6 +2449,100 @@ describe('ExploreApp helper methods', () => {
             await app._loadExplore('Unknown', 'artist');
 
             expect(app.graph.setExploreData).not.toHaveBeenCalled();
+        });
+
+        describe('says why a search drew nothing, in the placeholder slot', () => {
+            const placeholderText = () => document.getElementById('graphPlaceholderText').textContent;
+            const placeholderShown = () => !document.getElementById('graphPlaceholder').classList.contains('hidden');
+
+            it('names the missing artist on a 404, and clears the graph that was up', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 404 });
+                const app = new ExploreApp();
+                app.graph.setExploreData = vi.fn();
+                app.graph.nodes = [{ name: 'Radiohead', type: 'artist' }];
+                document.getElementById('graphPlaceholder').classList.add('hidden');
+
+                await app._loadExplore('Radiohed', 'artist');
+
+                expect(app.graph.setExploreData).not.toHaveBeenCalled();
+                expect(app.graph.nodes).toEqual([]);
+                expect(placeholderShown()).toBe(true);
+                expect(placeholderText()).toContain('No artist named "Radiohed"');
+                expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('search_off');
+                expect(document.getElementById('graphLoading').classList.contains('active')).toBe(false);
+            });
+
+            it('uses the searched type in the not-found sentence', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 404 });
+                const app = new ExploreApp();
+
+                await app._loadExplore('Blue Nite', 'label');
+
+                expect(placeholderText()).toContain('No label named "Blue Nite"');
+            });
+
+            it.each([500, 502, 503, 504])('says the catalog cannot be reached on a %i', async (status) => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status });
+                const app = new ExploreApp();
+
+                await app._loadExplore('Radiohead', 'artist');
+
+                expect(placeholderShown()).toBe(true);
+                expect(placeholderText()).toContain('GrooveMap cannot reach its catalog right now');
+                expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('cloud_off');
+            });
+
+            it('says the catalog cannot be reached when the request gets no answer at all', async () => {
+                window.apiClient.explore.mockRejectedValue(new TypeError('Failed to fetch'));
+                const app = new ExploreApp();
+
+                await expect(app._loadExplore('Radiohead', 'artist')).resolves.toBeUndefined();
+
+                expect(placeholderText()).toContain('GrooveMap cannot reach its catalog right now');
+                expect(document.getElementById('graphLoading').classList.contains('active')).toBe(false);
+            });
+
+            it('names the status for any other error', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 422 });
+                const app = new ExploreApp();
+
+                await app._loadExplore('Radiohead', 'artist');
+
+                expect(placeholderText()).toBe('GrooveMap could not explore "Radiohead" (error 422).');
+            });
+
+            it('un-centers the artist, so strata does not keep drawing the previous one', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 404 });
+                const app = new ExploreApp();
+                app.strata = { setArtist: vi.fn() };
+                app.currentArtist = { id: '42', name: 'Radiohead' };
+
+                await app._loadExplore('Radiohed', 'artist');
+
+                expect(app.currentArtist).toBeNull();
+                expect(app.strata.setArtist).toHaveBeenLastCalledWith(null);
+            });
+
+            it('ignores a failure that resolves after a newer search', async () => {
+                let resolveA;
+                window.apiClient.explore
+                    .mockReturnValueOnce(new Promise((resolve) => { resolveA = resolve; }))
+                    .mockResolvedValueOnce({ center: { id: 'B', type: 'artist' }, categories: [] });
+                window.authManager.isLoggedIn.mockReturnValue(false);
+                window.apiClient.getYearRange.mockResolvedValue({ min_year: null, max_year: null });
+                const app = new ExploreApp();
+                app.graph.setExploreData = vi.fn();
+                app.graph._pendingExpands = 0;
+                app.graph.nodes = [];
+
+                const loadA = app._loadExplore('A', 'artist');
+                await app._loadExplore('B', 'artist');
+                const showMessage = vi.spyOn(app.graph, 'showMessage');
+                resolveA({ failed: true, status: 404 });
+                await loadA;
+
+                expect(showMessage).not.toHaveBeenCalled();
+            });
         });
 
         it('should show loading class during API call', async () => {

@@ -561,6 +561,13 @@
     font-weight: 500;
 }
 
+/* No suggestion to list: nothing matched, or the catalog could not be asked (autocomplete.js) */
+.autocomplete-empty {
+    padding: 10px 14px;
+    color: var(--text-mid);
+    cursor: default;
+}
+
 .autocomplete-item .score {
     color: var(--text-mid);
     font-size: 12px;

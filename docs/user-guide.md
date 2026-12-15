@@ -5,6 +5,11 @@ search control, enter at least three characters for suggestions, and submit a re
 graph. Select nodes to inspect details and expand relationships; the graph controls zoom, reset,
 full-screen view, timeline filtering, year comparison, and shareable snapshots.
 
+A search that draws nothing says why, where the graph would be: "No artist named …" when the
+catalog has no entity of that type and name, or "GrooveMap cannot reach its catalog right now"
+when the catalog (or the proxy in front of it) does not answer. The suggestion list likewise says
+when nothing matches, or when suggestions are unavailable; Enter still runs the full search.
+
 The always-visible navigation provides these public workflows:
 
 - **Explore** renders the interactive relationship graph and timeline. For an artist it also opens

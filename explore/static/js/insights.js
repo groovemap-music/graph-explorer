@@ -22,6 +22,8 @@ const INSIGHT_TILES = {
 class InsightsPanel {
     constructor() {
         this._loaded = false;
+        // The last load could not read any insight; polling loads again once they answer.
+        this._unavailable = false;
         this._isLoading = false;
         this._pollInterval = null;
         this._lastComputedAt = null;
@@ -61,12 +63,16 @@ class InsightsPanel {
                 window.apiClient.getInsightsStatus(),
             ]);
 
+            // Each call resolves to null only on an error status, so all four null means the
+            // insights could not be read at all. Insights that are reachable but not computed yet
+            // still answer, and each tile says "No data available yet" on its own.
             const hasData = artists || thisMonth || completeness || status;
             if (!hasData) {
-                this._showEmpty();
+                this._showUnavailable();
                 return;
             }
 
+            this._unavailable = false;
             if (this._content) this._content.classList.remove('hidden');
 
             this._renderTopArtists(artists);
@@ -86,7 +92,7 @@ class InsightsPanel {
             this._loaded = true;
             this._revealFocusedTile();
         } catch {
-            this._showEmpty();
+            this._showUnavailable();
         } finally {
             this._isLoading = false;
             if (this._loading) this._loading.classList.remove('active');
@@ -116,7 +122,9 @@ class InsightsPanel {
         this._focusedTile?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }
 
-    _showEmpty() {
+    /** The insights could not be read; the placeholder says so, and polling retries (_checkForUpdates). */
+    _showUnavailable() {
+        this._unavailable = true;
         if (this._content) this._content.classList.add('hidden');
         if (this._placeholder) this._placeholder.classList.remove('hidden');
     }
@@ -549,6 +557,12 @@ class InsightsPanel {
         try {
             const status = await window.apiClient.getInsightsStatus();
             if (!status?.statuses) return;
+            if (this._unavailable) {
+                // The last load could not read the insights and they answer again: load them now,
+                // rather than leave the pane saying they are unavailable until it is reopened.
+                await this.load();
+                return;
+            }
 
             const newTimestamps = new Map(
                 status.statuses.map(s => [s.insight_type, s.last_computed])
