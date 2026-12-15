@@ -49,6 +49,31 @@ def test_forwarded_headers_replace_untrusted_client_values() -> None:
     }
 
 
+# Every header a client could use to claim another address, host or scheme to catalog-api. The first
+# six are the ones the ship-readiness probe saw reach the upstream unchanged.
+SPOOFABLE_HEADERS = (
+    ("x-real-ip", "198.51.100.66"),
+    ("forwarded", "for=198.51.100.66;proto=https;host=evil.test"),
+    ("cf-connecting-ip", "198.51.100.66"),
+    ("true-client-ip", "198.51.100.66"),
+    ("x-forwarded-host", "evil.test"),
+    ("x-forwarded-proto", "ftp"),
+    ("x-forwarded-port", "1"),
+    ("x-forwarded-prefix", "/admin"),
+    ("x-client-ip", "198.51.100.66"),
+    ("x-cluster-client-ip", "198.51.100.66"),
+)
+
+
+@pytest.mark.parametrize(("name", "value"), SPOOFABLE_HEADERS)
+def test_forwarded_headers_drop_client_sent_identity_headers(name: str, value: str) -> None:
+    sent = [(name.encode(), value.encode()), (name.upper().encode(), value.encode())]
+    headers = forwarded_headers(_request(headers=sent))
+    assert {key.lower() for key in headers} == {"x-forwarded-for", "x-forwarded-proto"}
+    assert headers["x-forwarded-for"] == "203.0.113.10"
+    assert headers["x-forwarded-proto"] == "https"
+
+
 @pytest.mark.asyncio
 async def test_build_upstream_request_preserves_repeated_query_values() -> None:
     async with httpx.AsyncClient(base_url="http://catalog") as client:

@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
@@ -119,6 +120,68 @@ async def test_proxy_preserves_repeated_query_values_and_sets_forwarded_headers(
     assert upstream.headers["x-forwarded-for"] == "203.0.113.10"
     assert upstream.headers["x-forwarded-proto"] == "https"
     assert response.status_code == 200
+
+
+# The ship-readiness probe: a visitor at 203.0.113.9 behind a reverse proxy at 10.0.0.2, who also
+# forged every client-identity header the proxy passes along untouched.
+_PROXY_PEER = "10.0.0.2"
+_VISITOR = "203.0.113.9"
+_FORGED_IDENTITY = [
+    ("x-forwarded-for", f"198.51.100.66, {_VISITOR}"),
+    ("x-forwarded-proto", "https"),
+    ("x-real-ip", "198.51.100.66"),
+    ("forwarded", "for=198.51.100.66;host=evil.test"),
+    ("cf-connecting-ip", "198.51.100.66"),
+    ("true-client-ip", "198.51.100.66"),
+    ("x-forwarded-host", "evil.test"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("forwarded_allow_ips", "peer", "expected_client", "expected_scheme"),
+    [
+        # The reverse proxy is trusted: catalog-api sees the visitor it reported, not the proxy.
+        (_PROXY_PEER, _PROXY_PEER, _VISITOR, "https"),
+        (f"{_PROXY_PEER.rsplit('.', 1)[0]}.0/24", _PROXY_PEER, _VISITOR, "https"),
+        # Not configured: Uvicorn's default trusts only 127.0.0.1, so the proxy is all it can see.
+        (None, _PROXY_PEER, _PROXY_PEER, "http"),
+        # A visitor connecting directly is never trusted, whatever headers it forges.
+        (_PROXY_PEER, "198.51.100.7", "198.51.100.7", "http"),
+    ],
+)
+async def test_served_app_forwards_the_visitor_resolved_from_forwarded_allow_ips(
+    monkeypatch: pytest.MonkeyPatch,
+    forwarded_allow_ips: str | None,
+    peer: str,
+    expected_client: str,
+    expected_scheme: str,
+) -> None:
+    if forwarded_allow_ips is None:
+        monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    else:
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", forwarded_allow_ips)
+    # The app as `main` serves it: Uvicorn's own config, built from the options `main` passes.
+    config = uvicorn.Config(**{**service._uvicorn_options(), "log_config": None})
+    config.load()
+    seen: list[httpx.Request] = []
+
+    async def upstream(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"results": []}, request=request)
+
+    async with httpx.AsyncClient(base_url="http://catalog-api", transport=httpx.MockTransport(upstream)) as catalog:
+        monkeypatch.setattr(service, "_http_client", catalog)
+        transport = httpx.ASGITransport(app=config.loaded_app, client=(peer, 5555))
+        async with httpx.AsyncClient(transport=transport, base_url="http://explore.test") as browser:
+            response = await browser.get("/api/autocomplete?q=radio&type=artist", headers=_FORGED_IDENTITY)
+
+    assert response.status_code == 200
+    (forwarded,) = seen
+    assert forwarded.headers.get_list("x-forwarded-for") == [expected_client]
+    assert forwarded.headers.get_list("x-forwarded-proto") == [expected_scheme]
+    for name in ("x-real-ip", "forwarded", "cf-connecting-ip", "true-client-ip", "x-forwarded-host"):
+        assert name not in forwarded.headers, f"client-sent {name} reached catalog-api"
 
 
 def test_http_client_guard_rejects_pre_lifespan_use() -> None:

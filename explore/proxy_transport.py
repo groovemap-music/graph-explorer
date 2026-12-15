@@ -15,7 +15,27 @@ if TYPE_CHECKING:
     from starlette.requests import Request
 
 
-PROXY_SKIP_HEADERS = frozenset({"host", "content-length", "transfer-encoding", "x-forwarded-for", "x-forwarded-proto"})
+# Headers that claim who the client is or how it reached the edge. graph-explorer is the public
+# edge, so whatever a client sent for any of them is untrusted: passed through, it would let a
+# visitor choose the IP, host or scheme catalog-api sees. Every one is dropped; the proxy then sets
+# x-forwarded-for and x-forwarded-proto itself from the peer Uvicorn resolved, which is the real
+# visitor when FORWARDED_ALLOW_IPS names the reverse proxy in front (docs/configuration.md).
+CLIENT_IDENTITY_HEADERS = frozenset(
+    {
+        "x-forwarded-for",
+        "x-forwarded-proto",
+        "x-forwarded-host",
+        "x-forwarded-port",
+        "x-forwarded-prefix",
+        "forwarded",
+        "x-real-ip",
+        "x-client-ip",
+        "x-cluster-client-ip",
+        "cf-connecting-ip",
+        "true-client-ip",
+    }
+)
+PROXY_SKIP_HEADERS = frozenset({"host", "content-length", "transfer-encoding"}) | CLIENT_IDENTITY_HEADERS
 STREAMING_CONTENT_TYPE_PREFIX = "text/event-stream"
 PROXY_TIMEOUT_SECONDS = 150.0
 STREAMING_PATHS = frozenset({"nlq/query"})

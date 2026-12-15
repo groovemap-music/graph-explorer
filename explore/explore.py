@@ -215,11 +215,13 @@ async def health_check() -> JSONResponse:
     return JSONResponse(content=get_health_data())
 
 
-# x-forwarded-for/-proto are stripped from the inbound request before forwarding:
+# x-forwarded-*, forwarded, x-real-ip, cf-connecting-ip, true-client-ip and the other
+# client-identity headers are stripped from the inbound request before forwarding:
 # graph-explorer is the public edge, so any value a client sent for these is untrusted and
 # must not be passed through verbatim (that would let an attacker spoof their
 # apparent IP to the API and defeat per-IP rate limiting downstream). explore sets
-# its own trustworthy values below, from what it actually observed as the peer.
+# its own x-forwarded-for/-proto from the peer Uvicorn resolved. Behind a reverse proxy
+# that peer is the proxy unless FORWARDED_ALLOW_IPS names it (see _uvicorn_options).
 _PROXY_SKIP_HEADERS = PROXY_SKIP_HEADERS
 
 # Content-Type prefix used by sse_starlette's EventSourceResponse (see
@@ -373,6 +375,24 @@ async def proxy_api(path: str, request: Request) -> Response:
 app.mount("/", StaticFiles(directory=_STATIC_DIR, html=True), name="static")
 
 
+def _uvicorn_options() -> dict[str, Any]:
+    """The arguments `main` passes to `uvicorn.run`.
+
+    `proxy_headers` and `forwarded_allow_ips` are deliberately left at Uvicorn's defaults: Uvicorn
+    then reads FORWARDED_ALLOW_IPS from the environment (default `127.0.0.1`) and, for a request
+    whose peer is listed there, takes the client address and scheme from x-forwarded-for and
+    x-forwarded-proto. Without that, every visitor behind Traefik or Caddy is the proxy's address,
+    and that is the address the Catalog API proxy forwards as x-forwarded-for.
+    """
+    return {
+        "app": "explore.explore:app",
+        "host": "0.0.0.0",  # noqa: S104  # nosec B104
+        "port": 8006,
+        "reload": False,
+        "log_level": os.getenv("LOG_LEVEL", "INFO").lower(),
+    }
+
+
 def main() -> None:  # pragma: no cover
     """Entry point for GrooveMap graph-explorer."""
     setup_logging(SERVICE_NAME, log_file=Path("/logs/graph-explorer.log"))
@@ -382,13 +402,7 @@ def main() -> None:  # pragma: no cover
     instrument_fastapi_app(app)
     print(STARTUP_BANNER)
     try:
-        uvicorn.run(
-            "explore.explore:app",
-            host="0.0.0.0",  # noqa: S104  # nosec B104
-            port=8006,
-            reload=False,
-            log_level=os.getenv("LOG_LEVEL", "INFO").lower(),
-        )
+        uvicorn.run(**_uvicorn_options())
     finally:
         shutdown_telemetry()
 

@@ -250,7 +250,7 @@ for revision in (
     assert revision in architecture
 
 configuration = (ROOT / "docs/configuration.md").read_text()
-for setting in ("API_BASE_URL", "CORS_ORIGINS", "LOG_LEVEL"):
+for setting in ("API_BASE_URL", "CORS_ORIGINS", "FORWARDED_ALLOW_IPS", "LOG_LEVEL"):
     assert setting in configuration
 for entry_point in ("explore.explore:main", "GET /health", "/api/{path:path}", "GET :8007/health"):
     assert entry_point in configuration
