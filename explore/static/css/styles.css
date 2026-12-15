@@ -257,10 +257,12 @@
 }
 
 /* Top bar: 3-column grid so brand | search | utils stay vertically aligned
-   regardless of how tall the optional NLQ extras row beneath search becomes. */
+   regardless of how tall the optional NLQ extras row beneath search becomes. The search column may
+   shrink to nothing (minmax(0, 1fr)): a column sized by its contents would let the search push the
+   utilities past the right edge of a narrow screen. */
 .navbar-top {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
     align-items: center;
     column-gap: 1rem;
@@ -289,13 +291,15 @@
     text-decoration: none;
 }
 
-/* Search — centered in column 2 of the navbar grid */
+/* Search — centered in column 2 of the navbar grid, up to 400 px wide and narrower when the row
+   has less room. */
 .navbar-search {
     grid-column: 2;
     grid-row: 1;
     justify-self: center;
     width: 100%;
-    max-width: 520px;
+    max-width: 400px;
+    min-width: 0;
 }
 
 /* Optional NLQ extras row (Search/Ask toggle + Ask panel) — sits below the
@@ -439,6 +443,39 @@
     font-size: 16px;
 }
 
+/* Below 640 px the brand, a usable search and the utilities do not fit on one row: a portrait phone
+   laid the page out 524 px wide and put the search button, theme toggle and Login off screen. The
+   logo stays and the wordmark goes; the search takes a full-width row of its own; the utilities
+   keep the right of the first row, and a long account email is cut short rather than pushing them
+   off it. */
+@media (max-width: 639.98px) {
+    .navbar-top {
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 0.5rem;
+    }
+
+    .navbar-title {
+        display: none;
+    }
+
+    .navbar-utils {
+        grid-column: 2;
+        justify-content: flex-end;
+        min-width: 0;
+    }
+
+    .navbar-auth,
+    #userDropdown {
+        min-width: 0;
+    }
+
+    .navbar-search {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        max-width: none;
+    }
+}
+
 /* Material Symbols sizing helpers */
 .material-symbols-outlined.icon-2x { font-size: 2rem; }
 .material-symbols-outlined.icon-3x { font-size: 3rem; }
@@ -451,7 +488,6 @@
 /* Search container */
 .search-container {
     position: relative;
-    width: 400px;
 }
 
 .search-container > .flex {
@@ -465,6 +501,8 @@
 }
 
 #searchInput {
+    /* A text input will not shrink below its intrinsic width in a flex row unless told to. */
+    min-width: 0;
     background-color: var(--card-bg);
     border-color: var(--border-color);
     color: var(--text-high);
@@ -1081,13 +1119,6 @@ select option {
     15%  { opacity: 1; transform: translateX(-50%) translateY(0); }
     75%  { opacity: 1; }
     100% { opacity: 0; }
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-    .search-container {
-        width: 250px;
-    }
 }
 
 /* ============================================================
