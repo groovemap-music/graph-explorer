@@ -729,7 +729,9 @@ body {
             <div class="explore-graph-stage" id="exploreGraphStage">
                 <div class="graph-container" id="graphContainer">
                     <svg id="graphSvg"></svg>
-                    <div class="graph-legend" id="graphLegend">
+                    <!-- Hidden until a graph is drawn (graph.js _setEmpty): a key to an empty canvas
+                         says nothing. -->
+                    <div class="graph-legend hidden" id="graphLegend">
                         <div class="legend-item"><span class="legend-dot" style="background:var(--node-artist)"></span>Artist</div>
                         <div class="legend-item"><span class="legend-dot" style="background:var(--node-release)"></span>Release</div>
                         <div class="legend-item"><span class="legend-dot" style="background:var(--node-label)"></span>Label</div>
@@ -766,6 +768,23 @@ body {
                     <div class="graph-placeholder" id="graphPlaceholder">
                         <span class="material-symbols-outlined icon-3x mb-3 text-text-mid" id="graphPlaceholderIcon" aria-hidden="true">hub</span>
                         <p class="text-text-mid" id="graphPlaceholderText" role="status">Search for an artist, genre, label, or style to start exploring</p>
+                        <!-- A first visit has nothing to look at until something is searched. Each example
+                             runs that search (app._runExample); the last opens the Genre Atlas. Shown
+                             with the invitation only, not with a "nothing found" message. -->
+                        <div class="graph-examples" id="graphExamples" role="group" aria-label="Or start with an example">
+                            <button type="button" class="graph-example-chip" data-example-type="artist" data-example-name="Kraftwerk">
+                                <span class="material-symbols-outlined" aria-hidden="true">artist</span>Kraftwerk
+                            </button>
+                            <button type="button" class="graph-example-chip" data-example-type="genre" data-example-name="Electronic">
+                                <span class="material-symbols-outlined" aria-hidden="true">genres</span>Electronic
+                            </button>
+                            <button type="button" class="graph-example-chip" data-example-type="label" data-example-name="Warp Records">
+                                <span class="material-symbols-outlined" aria-hidden="true">label</span>Warp Records
+                            </button>
+                            <button type="button" class="graph-example-chip graph-example-atlas" data-example-pane="genres">
+                                <span class="material-symbols-outlined" aria-hidden="true">public</span>Open the Genre Atlas
+                            </button>
+                        </div>
                     </div>
                     <div class="trends-ambiguous hidden" id="graphAmbiguous" role="region" aria-live="polite"></div>
                     <div class="compare-legend hidden" id="compareLegend">

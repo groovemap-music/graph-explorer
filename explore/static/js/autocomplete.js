@@ -170,6 +170,16 @@ class Autocomplete {
         }
     }
 
+    /**
+     * Stop suggesting for what the box holds now: the pending debounce, any answer still in flight
+     * and the open dropdown. For a search run from somewhere other than the box (app._searchFor).
+     */
+    cancel() {
+        clearTimeout(this.debounceTimer);
+        this._reqId++;
+        this.close();
+    }
+
     close() {
         this.dropdown.classList.remove('show');
         this.activeIndex = -1;

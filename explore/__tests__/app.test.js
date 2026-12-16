@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadScript, loadScriptDirect } from './helpers.js';
+
+const INDEX_HTML = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'static', 'index.html');
 
 /**
  * Create full DOM required for TimelineScrubber.
@@ -1036,6 +1041,80 @@ describe('ExploreApp helper methods', () => {
             app._updateAuthUI();
 
             expect(navSec.classList.contains('hidden')).toBe(false);
+        });
+    });
+
+    describe("the empty graph's examples (gm-graph-explorer-vxdg)", () => {
+        // The examples as index.html ships them, in the placeholder the page opens on.
+        const shippedExamples = () => {
+            const page = new DOMParser().parseFromString(readFileSync(INDEX_HTML, 'utf8'), 'text/html');
+            const examples = page.getElementById('graphExamples');
+            expect(examples, 'index.html has no #graphExamples under the graph invitation').not.toBeNull();
+            expect(examples.closest('#graphPlaceholder')).not.toBeNull();
+            document.getElementById('graphPlaceholder').appendChild(document.importNode(examples, true));
+            return [...document.querySelectorAll('#graphExamples button')];
+        };
+
+        it('ships three searches and one that opens the Genre Atlas', () => {
+            const buttons = shippedExamples();
+            const searches = buttons.filter(b => b.dataset.exampleName);
+            expect(searches.map(b => [b.dataset.exampleType, b.dataset.exampleName])).toEqual([
+                ['artist', 'Kraftwerk'], ['genre', 'Electronic'], ['label', 'Warp Records'],
+            ]);
+            const atlas = buttons.filter(b => b.dataset.examplePane);
+            expect(atlas.map(b => b.dataset.examplePane)).toEqual(['genres']);
+            expect(atlas[0].textContent).toContain('Genre Atlas');
+        });
+
+        it.each([
+            ['Kraftwerk', 'artist'], ['Electronic', 'genre'], ['Warp Records', 'label'],
+        ])('runs the %s search as a %s, as if it had been typed', async (name, type) => {
+            const buttons = shippedExamples();
+            const app = new ExploreApp();
+            const push = vi.spyOn(history, 'pushState');
+            window.apiClient.explore.mockClear();
+
+            buttons.find(b => b.dataset.exampleName === name).click();
+            await vi.waitFor(() => expect(window.apiClient.explore).toHaveBeenCalled());
+
+            expect(window.apiClient.explore).toHaveBeenCalledWith(name, type, null);
+            expect(app.searchType).toBe(type);
+            expect(document.getElementById('searchInput').value).toBe(name);
+            expect(document.getElementById('searchTypeBtn').textContent.toLowerCase()).toBe(type);
+            // The search is in the address, as a typed one is, so a reload or a shared link keeps it.
+            expect(push).toHaveBeenCalledWith({ name, type }, '', `?${new URLSearchParams({ name, type })}`);
+            push.mockRestore();
+        });
+
+        it('opens the Genres pane, which opens on the Atlas', () => {
+            const buttons = shippedExamples();
+            window.genreTreeView = { load: vi.fn() };
+            const app = new ExploreApp();
+            window.apiClient.explore.mockClear();
+
+            buttons.find(b => b.dataset.examplePane).click();
+
+            expect(app.activePane).toBe('genres');
+            expect(window.genreTreeView.load).toHaveBeenCalled();
+            expect(window.apiClient.explore).not.toHaveBeenCalled();
+            delete window.genreTreeView;
+        });
+
+        it('does not leave a suggestion list open over the graph it draws', async () => {
+            const buttons = shippedExamples();
+            const app = new ExploreApp();
+            const suggest = vi.spyOn(app.autocomplete, '_search');
+            // Whatever the box held before, and a suggestion request still in flight for it.
+            document.getElementById('searchInput').value = 'Radio';
+            const stale = app.autocomplete._reqId;
+            document.getElementById('autocompleteDropdown').classList.add('show');
+
+            buttons.find(b => b.dataset.exampleName === 'Warp Records').click();
+            await vi.waitFor(() => expect(window.apiClient.explore).toHaveBeenCalledWith('Warp Records', 'label', null));
+
+            expect(suggest).not.toHaveBeenCalled();
+            expect(app.autocomplete._reqId).toBeGreaterThan(stale);
+            expect(document.getElementById('autocompleteDropdown').classList.contains('show')).toBe(false);
         });
     });
 
