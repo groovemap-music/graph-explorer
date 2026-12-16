@@ -4,8 +4,8 @@
    a dialog and its backdrop dim the pill instead of the pill floating undimmed above them. */
 .nlq-pill-root {
     position: fixed;
-    inset: auto 0 var(--nlq-dock-bottom, 5px) 0;
-    padding-right: var(--nlq-dock-right, 1rem);
+    inset: auto 0 5px 0;
+    padding-right: 1rem;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -29,7 +29,7 @@
 .nlq-pill-root--visual {
     inset: auto;
     left: var(--nlq-viewport-left);
-    top: calc(var(--nlq-viewport-top) + var(--nlq-viewport-height) - var(--nlq-dock-bottom, 5px));
+    top: calc(var(--nlq-viewport-top) + var(--nlq-viewport-height) - 5px);
     width: var(--nlq-viewport-width);
     transform: translateY(-100%);
 }
