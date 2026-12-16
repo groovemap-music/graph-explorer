@@ -1647,7 +1647,7 @@ class ExploreApp {
             nodes.push(collabSection);
             // Trigger async load
             if (window.collaboratorsPanel && details.id) {
-                window.collaboratorsPanel.load(details.id);
+                window.collaboratorsPanel.load(details.id, collabContainer);
             }
         } else if (type === 'release') {
             if (details.year) nodes.push(this._detailStat('Year', details.year));

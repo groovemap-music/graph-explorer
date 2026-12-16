@@ -10,9 +10,10 @@ class CollaboratorsPanel {
     /**
      * Load collaborators for an artist and render into the container.
      * @param {string} artistId - Neo4j artist ID
+     * @param {HTMLElement} container - Element to render into. The caller passes
+     *   it in because it is typically not attached to the document yet.
      */
-    async load(artistId) {
-        const container = document.getElementById('collaboratorsContainer');
+    async load(artistId, container) {
         let data;
         try {
             data = await window.apiClient.getCollaborators(artistId);
