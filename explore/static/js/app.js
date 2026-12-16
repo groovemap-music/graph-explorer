@@ -1149,6 +1149,11 @@ class ExploreApp {
         }
     }
 
+    /**
+     * Center the graph on one entity. Resolves true once it is drawn, and false when nothing was
+     * (no such entity, a label name several labels share, the catalog out of reach, or a newer
+     * explore that replaced this one).
+     */
     async _loadExplore(name, type, id = null) {
         // Guard against out-of-order responses: mirrors the _nodeClickRequestId
         // pattern (migration-regression-5fg0) so a slower earlier explore load can
@@ -1165,11 +1170,11 @@ class ExploreApp {
                 // The request never got an answer (offline, DNS, the proxy gone): the catalog is out of reach.
                 data = { failed: true, status: 0 };
             }
-            if (requestId !== this._exploreRequestId) return;
+            if (requestId !== this._exploreRequestId) return false;
             if (data?.ambiguous) {
                 // Several labels share the name: list them; picking one explores that label by id.
                 this._renderLabelPicker('graphAmbiguous', data, (candidate) => this._onSearch(data.name, candidate.id));
-                return;
+                return false;
             }
             this._clearLabelPicker('graphAmbiguous');
             if (!data || data.failed) {
@@ -1177,7 +1182,7 @@ class ExploreApp {
                 const [icon, text] = ExploreApp._exploreFailureMessage(name, type, data?.status ?? 0);
                 this.graph.showMessage(text, icon);
                 this._setExploreArtist(null);
-                return;
+                return false;
             }
             await new Promise((resolve) => {
                 // Set callback BEFORE setExploreData to avoid race where
@@ -1193,10 +1198,10 @@ class ExploreApp {
                     resolve();
                 }
             });
-            if (requestId !== this._exploreRequestId) return;
+            if (requestId !== this._exploreRequestId) return false;
             // Decorate release nodes with ownership badges if logged in
             await this._decorateOwnership();
-            if (requestId !== this._exploreRequestId) return;
+            if (requestId !== this._exploreRequestId) return false;
             loaded = true;
             this._setExploreArtist(type === 'artist' ? data.center : null);
         } finally {
@@ -1208,6 +1213,8 @@ class ExploreApp {
         if (loaded) {
             await this.timeline.init();
         }
+        // A newer explore may have replaced this graph while the timeline loaded.
+        return loaded && requestId === this._exploreRequestId;
     }
 
     /**

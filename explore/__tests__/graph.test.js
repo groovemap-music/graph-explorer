@@ -1631,7 +1631,7 @@ describe('GraphVisualization', () => {
         });
     });
 
-    describe('snapshot / restore / clearAll / addEntity', () => {
+    describe('snapshot / restore', () => {
         it('snapshot returns a deep copy of nodes and links', () => {
             graph.nodes = [{ id: 'n1', name: 'Artist', type: 'artist' }];
             graph.links = [{ source: 'n1', target: 'n2' }];
@@ -1650,31 +1650,128 @@ describe('GraphVisualization', () => {
             expect(graph.nodes).toEqual([{ id: 'restored' }]);
             expect(graph.links).toEqual([{ source: 'a', target: 'b' }]);
         });
+    });
 
-        it('clearAll empties nodes and links', () => {
-            graph.nodes = [{ id: 'n1' }];
-            graph.links = [{ source: 'n1', target: 'n2' }];
-            graph.clearAll();
-            expect(graph.nodes).toEqual([]);
-            expect(graph.links).toEqual([]);
+    describe('addExploreRoot (an Ask answer that seeds several entities, gm-graph-explorer-wxdx)', () => {
+        const KRAFTWERK = {
+            center: { id: '1', name: 'Kraftwerk', type: 'artist' },
+            categories: [
+                { id: 'cat-releases', name: 'Releases', category: 'releases', count: 2 },
+                { id: 'cat-labels', name: 'Labels', category: 'labels', count: 1 },
+            ],
+        };
+        const KLING_KLANG = {
+            center: { id: '100', name: 'Kling Klang', type: 'label' },
+            categories: [
+                { id: 'cat-releases', name: 'Releases', category: 'releases', count: 2 },
+                { id: 'cat-artists', name: 'Artists', category: 'artists', count: 0 },
+            ],
+        };
+        const CHILDREN = {
+            'Kraftwerk/releases': [
+                { id: '10', name: 'Autobahn', type: 'release' },
+                { id: '11', name: 'Radio-Activity', type: 'release' },
+            ],
+            'Kraftwerk/labels': [{ id: '100', name: 'Kling Klang', type: 'label' }],
+            'Kling Klang/releases': [
+                { id: '10', name: 'Autobahn', type: 'release' },
+                { id: '12', name: 'Computer World', type: 'release' },
+            ],
+        };
+        const linked = (from, to) => graph.links.some((l) => (l.source.id ?? l.source) === from && (l.target.id ?? l.target) === to);
+
+        function centre(data) {
+            return new Promise((resolve) => {
+                graph.onExpandsComplete = () => {
+                    graph.onExpandsComplete = null;
+                    resolve();
+                };
+                graph.setExploreData(data);
+            });
+        }
+
+        beforeEach(() => {
+            window.apiClient.explore = vi.fn(async (name) => (name === 'Kling Klang' ? KLING_KLANG : { failed: true, status: 404 }));
+            window.apiClient.expand = vi.fn(async (name, _type, category) => {
+                const children = CHILDREN[`${name}/${category}`] ?? [];
+                return { children, total: children.length, limit: 30, has_more: false };
+            });
         });
 
-        it('addEntity appends node directly when _app is not set', () => {
-            graph._app = null;
-            graph.addEntity({ name: 'Kraftwerk', entity_type: 'artist' });
-            const added = graph.nodes.find(n => n.id === 'Kraftwerk');
-            expect(added).toBeDefined();
-            expect(added.type).toBe('artist');
+        it('draws the entity with its categories and releases, linked to what it shares with the centre', async () => {
+            await centre(KRAFTWERK);
+            expect(await graph.addExploreRoot('Kling Klang', 'label')).toBe(true);
+
+            expect(window.apiClient.explore).toHaveBeenCalledWith('Kling Klang', 'label');
+            // Kling Klang was already drawn as one of Kraftwerk's labels: it becomes a root there,
+            // not a second, unconnected Kling Klang.
+            expect(graph.nodes.filter((n) => n.nodeId === '100')).toHaveLength(1);
+            const root = graph.nodes.find((n) => n.id === 'child-label-100');
+            expect(root.isRoot).toBe(true);
+            expect(linked('cat-labels', 'child-label-100')).toBe(true);
+            // Its own categories, kept apart from the centre's Releases.
+            const releases = graph.nodes.find((n) => n.id === 'child-label-100/cat-releases');
+            expect(releases).toMatchObject({ isCategory: true, displayName: 'Releases', count: 2 });
+            expect(linked('child-label-100', 'child-label-100/cat-releases')).toBe(true);
+            expect(graph.nodes.find((n) => n.id === 'child-label-100/cat-artists')).toBeDefined();
+            expect(window.apiClient.expand).toHaveBeenCalledWith('Kling Klang', 'label', 'releases', 30, 0, null, '100');
+            // Autobahn is on both: one node, linked to both Releases categories.
+            expect(graph.nodes.filter((n) => n.id === 'child-release-10')).toHaveLength(1);
+            expect(linked('cat-releases', 'child-release-10')).toBe(true);
+            expect(linked('child-label-100/cat-releases', 'child-release-10')).toBe(true);
+            expect(linked('child-label-100/cat-releases', 'child-release-12')).toBe(true);
+            // Nothing is drawn bare: every node but the centre hangs off something.
+            const targets = new Set(graph.links.map((l) => l.target.id ?? l.target));
+            for (const n of graph.nodes) {
+                if (!n.isCenter) expect(targets.has(n.id), n.id).toBe(true);
+            }
+            expect(document.getElementById('graphPlaceholder').classList.contains('hidden')).toBe(true);
         });
 
-        it('addEntity delegates to _app._loadExplore when available', () => {
-            const loadExplore = vi.fn();
-            graph._app = { _loadExplore: loadExplore };
-            const prevNodeCount = graph.nodes.length;
-            graph.addEntity({ name: 'Kraftwerk', entity_type: 'artist' });
-            expect(loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
-            // Should not append a node directly
-            expect(graph.nodes.length).toBe(prevNodeCount);
+        it('adds a new root, linked to its categories, for an entity not drawn yet', async () => {
+            await centre({ ...KRAFTWERK, categories: [KRAFTWERK.categories[0]] });
+            expect(await graph.addExploreRoot('Kling Klang', 'label')).toBe(true);
+
+            const root = graph.nodes.find((n) => n.id === 'root-label-100');
+            expect(root).toMatchObject({ name: 'Kling Klang', type: 'label', isRoot: true, isCenter: false, nodeId: '100' });
+            expect(linked('root-label-100', 'root-label-100/cat-releases')).toBe(true);
+            expect(linked('root-label-100/cat-releases', 'child-release-10')).toBe(true);
+            expect(linked('cat-releases', 'child-release-10')).toBe(true);
+            // The centre stays the centre.
+            expect(graph.centerName).toBe('Kraftwerk');
+        });
+
+        it('adds nothing when the catalog has no such entity', async () => {
+            await centre(KRAFTWERK);
+            const before = graph.nodes.length;
+            expect(await graph.addExploreRoot('Nobody', 'artist')).toBe(false);
+            expect(graph.nodes).toHaveLength(before);
+        });
+
+        it('adds nothing to a graph a newer explore replaced while it loaded', async () => {
+            await centre(KRAFTWERK);
+            let answer;
+            window.apiClient.explore = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+            const adding = graph.addExploreRoot('Kling Klang', 'label');
+            graph.setExploreData({ center: { id: '2', name: 'Neu!', type: 'artist' }, categories: [] });
+            answer(KLING_KLANG);
+
+            expect(await adding).toBe(false);
+            expect(graph.nodes.map((n) => n.id)).toEqual(['center-2']);
+        });
+
+        it('keeps the root and its categories when the timeline filters the graph', async () => {
+            await centre(KRAFTWERK);
+            await graph.addExploreRoot('Kling Klang', 'label');
+            await new Promise((resolve) => {
+                graph.onExpandsComplete = resolve;
+                graph.setBeforeYear(1990);
+            });
+
+            expect(graph.nodes.find((n) => n.id === 'child-label-100')?.isRoot).toBe(true);
+            expect(linked('child-label-100', 'child-label-100/cat-releases')).toBe(true);
+            expect(window.apiClient.expand).toHaveBeenCalledWith('Kling Klang', 'label', 'releases', 30, 0, 1990, '100');
+            expect(linked('child-label-100/cat-releases', 'child-release-12')).toBe(true);
         });
     });
 

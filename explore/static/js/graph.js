@@ -181,7 +181,7 @@ class GraphVisualization {
 
     _getNodeRadius(node) {
         if (node.isCenter) return 28;
-        if (node.isCategory) return 22;
+        if (node.isCategory || node.isRoot) return 22;
         if (node.isLoadMore) return 11;
         return 14;
     }
@@ -307,21 +307,7 @@ class GraphVisualization {
                 total,
             });
 
-            children.forEach(child => {
-                const childId = `child-${child.type}-${child.id}`;
-                if (this.nodes.find(n => n.id === childId)) return;
-
-                this.nodes.push({
-                    id: childId,
-                    name: GraphLabels.rowName(child),
-                    type: child.type,
-                    isCenter: false,
-                    isCategory: false,
-                    nodeId: String(child.id),
-                    unnamed: !GraphLabels.hasName(child.name),
-                });
-                this.links.push({ source: categoryId, target: childId });
-            });
+            children.forEach(child => this._addChild(categoryId, child));
 
             if (has_more) {
                 this._addLoadMoreNode(categoryId, total - children.length);
@@ -332,6 +318,30 @@ class GraphVisualization {
                 this._checkExpandsDone();
             }
         }
+    }
+
+    /**
+     * Draw a category's child, linked to the category. A child another category drew already (a
+     * release both seeded roots put out) is not drawn twice but linked to this category too, so
+     * the graph shows what the roots share.
+     */
+    _addChild(categoryId, child) {
+        const childId = `child-${child.type}-${child.id}`;
+        if (this.nodes.some(n => n.id === childId)) {
+            const endId = (e) => (typeof e === 'object' ? e.id : e);
+            if (this.links.some(l => endId(l.source) === categoryId && endId(l.target) === childId)) return;
+        } else {
+            this.nodes.push({
+                id: childId,
+                name: GraphLabels.rowName(child),
+                type: child.type,
+                isCenter: false,
+                isCategory: false,
+                nodeId: String(child.id),
+                unnamed: !GraphLabels.hasName(child.name),
+            });
+        }
+        this.links.push({ source: categoryId, target: childId });
     }
 
     _addLoadMoreNode(categoryId, remaining) {
@@ -383,21 +393,7 @@ class GraphVisualization {
             });
 
             // Append new child nodes
-            children.forEach(child => {
-                const childId = `child-${child.type}-${child.id}`;
-                if (this.nodes.find(n => n.id === childId)) return;
-
-                this.nodes.push({
-                    id: childId,
-                    name: GraphLabels.rowName(child),
-                    type: child.type,
-                    isCenter: false,
-                    isCategory: false,
-                    nodeId: String(child.id),
-                    unnamed: !GraphLabels.hasName(child.name),
-                });
-                this.links.push({ source: d.categoryId, target: childId });
-            });
+            children.forEach(child => this._addChild(d.categoryId, child));
 
             // Update category label to reflect loaded count
             const catNode = this.nodes.find(n => n.id === d.categoryId);
@@ -464,6 +460,10 @@ class GraphVisualization {
             this.simulation.stop();
         }
 
+        // The empty-state invitation belongs to an empty graph only. Whatever drew these nodes
+        // (an explore, an Ask answer, an undo), it must not sit on top of them.
+        this.placeholder.classList.toggle('hidden', this.nodes.length > 0);
+
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
 
@@ -474,13 +474,13 @@ class GraphVisualization {
         // (D3 mutates these objects, so use the existing arrays directly)
         this.simulation = d3.forceSimulation(this.nodes)
             .force('link', d3.forceLink(this.links).id(d => d.id).distance(d => {
-                if (d.source.isCenter || d.target.isCenter) return 120;
+                if (d.source.isCenter || d.target.isCenter || d.source.isRoot || d.target.isRoot) return 120;
                 if (d.source.isCategory || d.target.isCategory) return 80;
                 return 60;
             }))
             .force('charge', d3.forceManyBody().strength(d => {
                 if (d.isCenter) return -400;
-                if (d.isCategory) return -200;
+                if (d.isCategory || d.isRoot) return -200;
                 return -80;
             }))
             .force('center', d3.forceCenter(width / 2, height / 2))
@@ -515,7 +515,7 @@ class GraphVisualization {
         // Node shapes
         node.each(function(d) {
             const el = d3.select(this);
-            const radius = d.isCenter ? 28 : d.isCategory ? 22 : 14;
+            const radius = d.isCenter ? 28 : (d.isCategory || d.isRoot) ? 22 : 14;
 
             if (d.isCategory) {
                 el.append('rect')
@@ -549,8 +549,8 @@ class GraphVisualization {
                         d.type === 'release' ? 'var(--node-release)' :
                         d.type === 'label' ? 'var(--node-label)' :
                         d.type === 'genre' || d.type === 'style' ? 'var(--node-genre)' : 'var(--text-muted)')
-                    .attr('stroke', d.isCenter ? 'var(--node-stroke)' : 'var(--node-stroke-soft)')
-                    .attr('stroke-width', d.isCenter ? 3 : 1);
+                    .attr('stroke', (d.isCenter || d.isRoot) ? 'var(--node-stroke)' : 'var(--node-stroke-soft)')
+                    .attr('stroke-width', d.isCenter ? 3 : d.isRoot ? 2 : 1);
 
                 // Comparison mode styling
                 if (d.compareStatus === 'only_a') {
@@ -598,7 +598,7 @@ class GraphVisualization {
                 return name.length > 20 ? name.substring(0, 18) + '...' : name;
             })
             .style('font-size', d => d.isCenter ? '13px' : (d.isCategory || d.isLoadMore) ? '11px' : '10px')
-            .style('font-weight', d => d.isCenter ? '700' : '400')
+            .style('font-weight', d => (d.isCenter || d.isRoot) ? '700' : '400')
             .style('fill', d => d.isLoadMore ? 'var(--node-load-more-text)' : d.isCategory ? 'var(--node-category-ink)' : null);
 
         // Simulation tick
@@ -802,12 +802,12 @@ class GraphVisualization {
             return;
         }
 
-        // Clear child nodes and load-more nodes, keep center and category nodes
-        this.nodes = this.nodes.filter(n => n.isCenter || n.isCategory);
+        // Clear child nodes and load-more nodes, keep the center, seeded roots and category nodes
+        this.nodes = this.nodes.filter(n => n.isCenter || n.isRoot || n.isCategory);
         this.links = this.links.filter(l => {
             const srcId = typeof l.source === 'object' ? l.source.id : l.source;
             const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
-            // Keep links between center and category nodes
+            // Keep links between the nodes kept (center or root to category)
             const srcNode = this.nodes.find(n => n.id === srcId);
             const tgtNode = this.nodes.find(n => n.id === tgtId);
             return srcNode && tgtNode;
@@ -853,21 +853,7 @@ class GraphVisualization {
                 catNode.count = total;
             }
 
-            children.forEach(child => {
-                const childId = `child-${child.type}-${child.id}`;
-                if (this.nodes.find(n => n.id === childId)) return;
-
-                this.nodes.push({
-                    id: childId,
-                    name: GraphLabels.rowName(child),
-                    type: child.type,
-                    isCenter: false,
-                    isCategory: false,
-                    nodeId: String(child.id),
-                    unnamed: !GraphLabels.hasName(child.name),
-                });
-                this.links.push({ source: categoryId, target: childId });
-            });
+            children.forEach(child => this._addChild(categoryId, child));
 
             if (has_more) {
                 this._addLoadMoreNode(categoryId, total - children.length);
@@ -907,8 +893,8 @@ class GraphVisualization {
             return;
         }
 
-        // Clear child nodes, keep center and category nodes
-        this.nodes = this.nodes.filter(n => n.isCenter || n.isCategory);
+        // Clear child nodes, keep the center, seeded roots and category nodes
+        this.nodes = this.nodes.filter(n => n.isCenter || n.isRoot || n.isCategory);
         this.links = this.links.filter(l => {
             const srcId = typeof l.source === 'object' ? l.source.id : l.source;
             const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
@@ -1127,24 +1113,84 @@ class GraphVisualization {
         );
     }
 
-    clearAll() {
-        this.nodes = [];
-        this.links = [];
-        if (this._render) this._render();
-    }
-
     /**
-     * Add a single entity node to the graph.
-     * If the app's explore loader is available it will perform a full explore load;
-     * otherwise the node is appended directly and the graph is re-rendered.
-     * @param {{ name: string, entity_type: string }} entity
+     * Draw another explored entity beside the centre: its node, its categories, and their first
+     * page of children, as setExploreData does for the centre. An entity already on the graph (a
+     * label the centre released on, say) becomes a root where it stands, so what it shares with
+     * the centre is drawn once and linked to both. The Ask pill's seed_graph adds every entity
+     * after the first this way (gm-graph-explorer-wxdx).
+     *
+     * Resolves true once the entity is drawn, false when the catalog has no such entity, the name
+     * is shared by several labels, or a newer explore replaced the graph meanwhile.
+     * @param {string} name
+     * @param {string} type - artist, genre, label or style
+     * @returns {Promise<boolean>}
      */
-    addEntity(entity) {
-        if (this._app && this._app._loadExplore) {
-            this._app._loadExplore(entity.name, entity.entity_type);
-            return;
+    async addExploreRoot(name, type) {
+        const gen = this._generation;
+        let data;
+        try {
+            data = await window.apiClient.explore(name, type);
+        } catch {
+            data = null;
         }
-        this.nodes = [...(this.nodes || []), { id: entity.name, name: entity.name, type: entity.entity_type }];
-        if (this._render) this._render();
+        if (gen !== this._generation) return false;
+        if (!data?.center || data.failed || data.ambiguous) {
+            console.warn('⚠️ Could not add to the graph', name, type, data?.ambiguous ? 'ambiguous' : data?.status);
+            return false;
+        }
+
+        const center = data.center;
+        const nodeId = String(center.id);
+        if (this.nodes.some(n => n.isCenter && n.type === center.type && n.id === `center-${center.id}`)) return true;
+        let root = this.nodes.find(n => n.nodeId === nodeId && n.type === center.type && !n.isCategory && !n.isLoadMore);
+        if (root?.isRoot) return true;
+        if (root) {
+            root.isRoot = true;
+        } else {
+            root = {
+                id: `root-${center.type}-${center.id}`,
+                name: GraphLabels.rowName(center),
+                type: center.type,
+                isCenter: false,
+                isCategory: false,
+                isRoot: true,
+                nodeId,
+                unnamed: !GraphLabels.hasName(center.name),
+            };
+            this.nodes.push(root);
+        }
+
+        const expandable = [];
+        for (const cat of data.categories || []) {
+            const catName = GraphLabels.rowName({ name: cat.name, type: cat.category });
+            // Category ids are only unique under one entity (every artist has a Releases), so a
+            // root's are prefixed with its own id.
+            const catNode = {
+                id: `${root.id}/${cat.id}`,
+                name: `${catName} (${cat.count})`,
+                displayName: catName,
+                type: 'category',
+                isCenter: false,
+                isCategory: true,
+                category: cat.category,
+                count: cat.count,
+                parentName: center.name,
+                parentType: center.type,
+            };
+            this.nodes.push(catNode);
+            this.links.push({ source: root.id, target: catNode.id });
+            if (cat.count > 0) expandable.push(catNode);
+        }
+
+        if (expandable.length === 0) {
+            this._render();
+            return true;
+        }
+        this._pendingExpands += expandable.length;
+        await Promise.allSettled(expandable.map(cat => this._expandCategory(
+            gen, cat.id, center.name, center.type, cat.category, center.id,
+        )));
+        return gen === this._generation;
     }
 }

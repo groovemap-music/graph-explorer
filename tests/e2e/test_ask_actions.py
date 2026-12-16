@@ -61,3 +61,47 @@ def test_filter_and_highlight_apply_to_an_explored_graph(page: Page, explore_url
     expect(log).to_contain_text("✓ highlight_path")
     expect(page.locator("#timelineYearLabel")).to_have_text("1990")
     expect(page.locator("#graphContainer .node-highlighted")).to_have_count(1)
+
+
+@pytest.mark.e2e
+def test_an_answer_that_seeds_the_graph_explores_it_on_an_empty_page(page: Page, explore_url: str) -> None:
+    """seed_graph explores what it names, not bare dots under the invitation (gm-graph-explorer-wxdx).
+
+    The mock seeds Kraftwerk (an artist) and Kling Klang (a label). Its explore answers any artist
+    as Radiohead and any label as Warp Records, and every expand with the same two releases.
+    """
+    page.goto(explore_url)
+    placeholder = page.locator("#graphPlaceholder")
+    expect(placeholder).to_be_visible()
+
+    _ask(page, "What labels has Kraftwerk released on?")
+
+    expect(page.locator(".nlq-action-log")).to_contain_text("✓ seed_graph")
+    labels = page.locator("#graphContainer .node-label")
+    # The first entity is centred the way a search centres it, the second drawn beside it, and
+    # both with their releases.
+    expect(labels.filter(has_text=re.compile(r"^Radiohead$"))).to_have_count(1, timeout=15_000)
+    expect(labels.filter(has_text=re.compile(r"^Warp Records$"))).to_have_count(1, timeout=15_000)
+    expect(labels.filter(has_text=re.compile(r"^OK Computer$"))).to_have_count(1)
+    expect(placeholder).to_be_hidden()
+
+    graph = page.evaluate(
+        """() => {
+            const g = window.exploreApp.graph;
+            const end = (e) => (typeof e === 'object' ? e.id : e);
+            const targets = new Set(g.links.map((l) => end(l.target)));
+            return {
+                centre: g.centerName,
+                roots: g.nodes.filter((n) => n.isRoot).map((n) => n.name),
+                bare: g.nodes.filter((n) => !n.isCenter && !n.isRoot && !targets.has(n.id)).map((n) => n.name),
+                okComputer: g.nodes.filter((n) => n.id === 'child-release-10').length,
+                okComputerFrom: g.links.filter((l) => end(l.target) === 'child-release-10').map((l) => end(l.source)),
+            };
+        }"""
+    )
+    assert graph["centre"] == "Radiohead"
+    assert graph["roots"] == ["Warp Records"]
+    # No dot is drawn loose, and the release both put out is drawn once, linked to both.
+    assert graph["bare"] == []
+    assert graph["okComputer"] == 1
+    assert {"cat-releases", "root-label-100/cat-releases"} <= set(graph["okComputerFrom"])

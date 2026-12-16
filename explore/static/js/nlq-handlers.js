@@ -61,10 +61,33 @@ export function buildHandlers({ app, services = null }) {
             need(app.timeline, 'setYear', 'The timeline')(year);
         },
         seedGraph: ({ entities, replace }) => {
-            const add = need(app.graph, 'addEntity', 'The graph');
+            // Each entity is explored, never drawn bare: a bare node has no releases, labels or
+            // links, and an empty graph kept its invitation on top of it (gm-graph-explorer-wxdx).
+            // The first entity is centred the way a search centres it; the rest are drawn beside
+            // it with their own categories, linked to whatever they share with it.
             if (!entities?.length) throw new Error('no entities to add');
-            if (replace) need(app.graph, 'clearAll', 'The graph')();
-            for (const ent of entities) add(ent);
+            const seeds = entities.filter((e) => EXPLORE_TYPES.has(e.entity_type));
+            if (!seeds.length) {
+                throw new Error(`Explore centres artists, genres, labels and styles, not a ${entities[0].entity_type}`);
+            }
+            const addRoot = need(app.graph, 'addExploreRoot', 'The graph');
+            const addAll = (list) => {
+                for (const e of list) {
+                    Promise.resolve(addRoot(e.name, e.entity_type))
+                        .catch((err) => console.error('❌ Ask could not add to the graph', e.name, err));
+                }
+            };
+            if (!replace && app.graph.nodes?.length) {
+                addAll(seeds);
+                return;
+            }
+            const load = need(app, '_loadExplore', 'Explore');
+            const [first, ...rest] = seeds;
+            // The explore reports its own failure where the graph would be; the rest join only a
+            // graph it drew, and only if no newer explore replaced it meanwhile.
+            Promise.resolve(load(first.name, first.entity_type))
+                .then((loaded) => { if (loaded) addAll(rest); })
+                .catch((err) => console.error('❌ Ask could not explore', first.name, err));
         },
         findPath: ({ from, to, from_type, to_type }) => {
             for (const type of [from_type, to_type]) {
