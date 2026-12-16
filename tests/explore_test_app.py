@@ -1066,5 +1066,18 @@ def serve(listener_fd: int) -> None:
     uvicorn.Server(config).run(sockets=[socket.socket(fileno=listener_fd)])
 
 
+DEMO_HOST = "127.0.0.1"
+DEFAULT_DEMO_PORT = 8006
+
+
+def demo(port: int = DEFAULT_DEMO_PORT) -> None:
+    """Serve the mock catalog and the built page on loopback so a visitor can try the app without catalog-api."""
+    print(f"GrooveMap Graph Explorer demo (mock catalog data): http://{DEMO_HOST}:{port}", flush=True)
+    uvicorn.run(create_test_app, factory=True, host=DEMO_HOST, port=port, log_level="warning", access_log=False)
+
+
 if __name__ == "__main__":
-    serve(int(sys.argv[1]))
+    if sys.argv[1:2] == ["--demo"]:
+        demo(int(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_DEMO_PORT)
+    else:
+        serve(int(sys.argv[1]))
