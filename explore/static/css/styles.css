@@ -670,6 +670,79 @@
     display: none;
 }
 
+/* The empty graph's examples (#graphExamples): a search each, and the Genre Atlas. The invitation
+   is centred on the graph, so it is as wide as the graph allows and the chips wrap under it. */
+.graph-placeholder {
+    width: min(560px, calc(100% - 32px));
+}
+
+.graph-examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 16px;
+}
+
+.graph-examples.hidden {
+    display: none;
+}
+
+.graph-example-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 14px;
+    font-size: 0.875rem;
+    border-radius: 18px;
+    border: 1px solid var(--border-color);
+    background-color: var(--glass-bg);
+    color: var(--text-high);
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.graph-example-chip .material-symbols-outlined {
+    font-size: 18px;
+    color: var(--text-mid);
+}
+
+.graph-example-chip:hover {
+    border-color: var(--blue-accent);
+}
+
+.graph-example-atlas {
+    border-color: var(--blue-accent);
+}
+
+.graph-example-atlas:hover {
+    background-color: var(--blue-accent);
+    color: var(--on-accent);
+}
+
+.graph-example-atlas:hover .material-symbols-outlined {
+    color: inherit;
+}
+
+/* A landscape phone leaves the graph about 200 px of height: drop the big icon so the sentence and
+   the examples fit. */
+@media (max-height: 500px) {
+    #graphPlaceholderIcon {
+        display: none;
+    }
+
+    .graph-examples {
+        margin-top: 8px;
+        gap: 6px;
+    }
+
+    .graph-example-chip {
+        min-height: 32px;
+        padding: 4px 12px;
+    }
+}
+
 /* Several labels share a searched name: pick one by id (app._showAmbiguousLabel) */
 .trends-ambiguous {
     position: absolute;

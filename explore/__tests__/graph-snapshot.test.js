@@ -65,6 +65,11 @@ function setupDOM() {
     placeholder.id = 'graphPlaceholder';
     document.body.appendChild(placeholder);
 
+    const legend = document.createElement('div');
+    legend.id = 'graphLegend';
+    legend.className = 'graph-legend hidden';
+    document.body.appendChild(legend);
+
     ['zoomInBtn', 'zoomOutBtn', 'zoomResetBtn', 'fullscreenBtn'].forEach(id => {
         const btn = document.createElement('button');
         btn.id = id;
@@ -115,10 +120,14 @@ describe('GraphVisualization snapshot/restore', () => {
 
     it('an undo back to an empty graph brings the invitation back, and one with nodes hides it', () => {
         const placeholder = document.getElementById('graphPlaceholder');
+        const legend = document.getElementById('graphLegend');
         graph.restore({ nodes: [{ id: '2', name: 'Kraftwerk', type: 'artist' }], links: [] });
         expect(placeholder.classList.contains('hidden')).toBe(true);
+        expect(legend.classList.contains('hidden')).toBe(false);
         graph.restore({ nodes: [], links: [] });
         expect(placeholder.classList.contains('hidden')).toBe(false);
+        // The legend keys the drawn nodes; with none drawn it goes too.
+        expect(legend.classList.contains('hidden')).toBe(true);
     });
 });
 

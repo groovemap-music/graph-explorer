@@ -11,6 +11,10 @@ class GraphVisualization {
             icon: this._placeholderIcon?.textContent ?? '',
             text: this._placeholderText?.textContent ?? '',
         };
+        // The invitation's example searches (app._runExample), and the legend, which describes
+        // nodes and so has nothing to describe on an empty graph (_setEmpty).
+        this._examples = document.getElementById('graphExamples');
+        this._legend = document.getElementById('graphLegend');
 
         this._state = new window.GraphSessionState();
         this._state.exposeOn(this);
@@ -200,7 +204,7 @@ class GraphVisualization {
             this.simulation = null;
         }
 
-        this.placeholder.classList.add('hidden');
+        this._setEmpty(false);
         this.nodes = [];
         this.links = [];
         this.expandedCategories.clear();
@@ -462,7 +466,7 @@ class GraphVisualization {
 
         // The empty-state invitation belongs to an empty graph only. Whatever drew these nodes
         // (an explore, an Ask answer, an undo), it must not sit on top of them.
-        this.placeholder.classList.toggle('hidden', this.nodes.length > 0);
+        this._setEmpty(this.nodes.length === 0);
 
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
@@ -683,7 +687,7 @@ class GraphVisualization {
         // do not re-register it.  Removing it here would leave the graph
         // unresponsive to window resizes after a clear() + reload cycle.
         this._setPlaceholder(this._placeholderDefault.icon, this._placeholderDefault.text, false);
-        this.placeholder.classList.remove('hidden');
+        this._setEmpty(true);
     }
 
     /**
@@ -701,6 +705,19 @@ class GraphVisualization {
         if (this._placeholderIcon) this._placeholderIcon.textContent = icon;
         if (this._placeholderText) this._placeholderText.textContent = text;
         this.placeholder.classList.toggle('graph-placeholder-message', isMessage);
+        // The examples belong to the invitation. Under "no artist named ..." or "cannot reach the
+        // catalog" they would read as the answer to the search that failed.
+        this._examples?.classList.toggle('hidden', isMessage);
+    }
+
+    /**
+     * An empty graph shows the invitation (or the message saying why it is empty) and no legend;
+     * a drawn one shows the legend and no invitation.
+     * @param {boolean} empty
+     */
+    _setEmpty(empty) {
+        this.placeholder.classList.toggle('hidden', !empty);
+        this._legend?.classList.toggle('hidden', empty);
     }
 
     destroy() {
@@ -731,7 +748,7 @@ class GraphVisualization {
             this.simulation = null;
         }
 
-        this.placeholder.classList.add('hidden');
+        this._setEmpty(false);
         this.nodes = [];
         this.links = [];
         this.expandedCategories.clear();

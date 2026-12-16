@@ -76,8 +76,16 @@ function setupGraphDOM() {
     const placeholderText = document.createElement('p');
     placeholderText.id = 'graphPlaceholderText';
     placeholderText.textContent = 'Search for an artist, genre, label, or style to start exploring';
-    placeholder.append(placeholderIcon, placeholderText);
+    const examples = document.createElement('div');
+    examples.id = 'graphExamples';
+    placeholder.append(placeholderIcon, placeholderText, examples);
     document.body.appendChild(placeholder);
+
+    // As index.html ships it: hidden until a graph is drawn.
+    const legend = document.createElement('div');
+    legend.id = 'graphLegend';
+    legend.className = 'graph-legend hidden';
+    document.body.appendChild(legend);
 
     // Control buttons
     ['zoomInBtn', 'zoomOutBtn', 'zoomResetBtn', 'fullscreenBtn'].forEach(id => {
@@ -342,6 +350,26 @@ describe('GraphVisualization', () => {
             expect(placeholder.classList.contains('hidden')).toBe(false);
         });
 
+        it('hides the legend: an empty graph has no nodes for it to key', () => {
+            const legend = document.getElementById('graphLegend');
+            legend.classList.remove('hidden');
+
+            graph.clear();
+
+            expect(legend.classList.contains('hidden')).toBe(true);
+        });
+
+        it('offers the examples with the invitation, and not under a message', () => {
+            const examples = document.getElementById('graphExamples');
+
+            graph.showMessage('No artist named "Radiohed".', 'search_off');
+            expect(examples.classList.contains('hidden')).toBe(true);
+            expect(document.getElementById('graphLegend').classList.contains('hidden')).toBe(true);
+
+            graph.clear();
+            expect(examples.classList.contains('hidden')).toBe(false);
+        });
+
         it('puts the invitation back after a message', () => {
             graph.showMessage('No artist named "Radiohed".', 'search_off');
 
@@ -421,6 +449,8 @@ describe('GraphVisualization', () => {
             graph.restoreSnapshot([], { id: 'Test', type: 'artist' });
 
             expect(placeholder.classList.contains('hidden')).toBe(true);
+            // A drawn graph shows the legend the empty one hid.
+            expect(document.getElementById('graphLegend').classList.contains('hidden')).toBe(false);
         });
 
         it('should reset a stale beforeYear from a prior timeline scrub (regression migration-regression-cu2.38)', () => {

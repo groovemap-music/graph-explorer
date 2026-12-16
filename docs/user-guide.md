@@ -5,6 +5,12 @@ search control, enter at least three characters for suggestions, and submit a re
 graph. Select nodes to inspect details and expand relationships; the graph controls zoom, reset,
 full-screen view, timeline filtering, year comparison, and shareable snapshots.
 
+Before anything is searched, the graph offers examples under its invitation: **Kraftwerk** (an
+artist, so the **Strata** view is one click further), **Electronic** (a genre) and **Warp
+Records** (a label) each run that search, and **Open the Genre Atlas** opens the Genres pane. The
+node legend appears once a graph is drawn. The examples cost the first load nothing: each asks the
+catalog only when it is chosen.
+
 A search that draws nothing says why, where the graph would be: "No artist named …" when the
 catalog has no entity of that type and name, or "GrooveMap cannot reach its catalog right now"
 when the catalog (or the proxy in front of it) does not answer. The suggestion list likewise says

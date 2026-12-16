@@ -633,6 +633,11 @@ class ExploreApp {
             button.addEventListener('click', () => this._setExploreView(button.dataset.exploreView));
         });
 
+        // The empty graph's examples: a search each, and one that opens the Genre Atlas
+        document.querySelectorAll('#graphExamples [data-example-name], #graphExamples [data-example-pane]').forEach(button => {
+            button.addEventListener('click', () => this._runExample(button.dataset));
+        });
+
         // Login form
         document.getElementById('loginSubmitBtn')?.addEventListener('click', () => this._handleLogin());
         document.getElementById('loginPassword')?.addEventListener('keydown', (e) => {
@@ -1118,7 +1123,9 @@ class ExploreApp {
         }
     }
 
-    _setSearchType(type) {
+    // suggest: re-ask the autocomplete for what the box holds under the new type. Off when the
+    // caller is about to replace the box's text and search it (_searchFor).
+    _setSearchType(type, { suggest = true } = {}) {
         this.searchType = type;
         const btn = document.getElementById('searchTypeBtn');
         if (btn) btn.textContent = type.charAt(0).toUpperCase() + type.slice(1);
@@ -1128,7 +1135,7 @@ class ExploreApp {
         });
 
         const input = document.getElementById('searchInput');
-        if (input?.value.trim().length >= 2) {
+        if (suggest && input?.value.trim().length >= 2) {
             this.autocomplete._search(input.value.trim());
         }
     }
@@ -1510,10 +1517,32 @@ class ExploreApp {
         const type = params.get('type');
         const id = params.get('id');
         if (name && type) {
-            this._setSearchType(type);
-            document.getElementById('searchInput').value = name;
-            await this._onSearch(name, id, { pushHistory: !fromHistory });
+            await this._searchFor(name, type, id, { pushHistory: !fromHistory });
         }
+    }
+
+    /**
+     * Search as if the user had picked the type and typed the name: the search bar shows both, and
+     * the address records the search (unless pushHistory is false).
+     */
+    async _searchFor(name, type, id = null, { pushHistory = true } = {}) {
+        this._setSearchType(type, { suggest: false });
+        document.getElementById('searchInput').value = name;
+        this.autocomplete.cancel();
+        await this._onSearch(name, id, { pushHistory });
+    }
+
+    /**
+     * One of the empty graph's examples (#graphExamples): either a search, drawn in the graph like
+     * any other, or a pane to open (the Genre Atlas).
+     * @param {{exampleName?: string, exampleType?: string, examplePane?: string}} example
+     */
+    async _runExample({ exampleName, exampleType, examplePane }) {
+        if (examplePane) {
+            this._switchPane(examplePane);
+            return;
+        }
+        if (exampleName && exampleType) await this._searchFor(exampleName, exampleType);
     }
 
     async _loadSnapshot(token) {
