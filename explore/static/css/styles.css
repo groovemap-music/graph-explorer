@@ -581,17 +581,32 @@
     min-height: 0;
 }
 
+/* The Ask pill is docked at the right end of this row (nlq-pill.css), so the row keeps
+   --nlq-dock-width free on the right and is tall enough to hold the collapsed pill. */
 .legal-footer {
+    --nlq-dock-width: 12.5rem;
+    min-height: 2.75rem;
+    box-sizing: border-box;
+    padding-right: calc(1rem + var(--nlq-dock-width));
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: 0.5rem 1rem;
-    padding: 0.4rem 1rem;
+    padding-block: 0.4rem;
+    padding-left: 1rem;
     border-top: 1px solid var(--border-color);
     background: var(--bg-deep);
     color: var(--text-dim);
     font-size: 0.75rem;
+}
+
+/* On a phone the links take the whole row, so the pill gets a row of its own under them. */
+@media (max-width: 639px) {
+    .legal-footer {
+        --nlq-dock-width: 0rem;
+        padding-bottom: 3.1rem;
+    }
 }
 
 .legal-footer a {

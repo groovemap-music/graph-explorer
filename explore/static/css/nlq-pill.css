@@ -1,12 +1,17 @@
-/* Ask pill — fixed centered column holding receipt + card/button */
+/* Ask pill — fixed column holding receipt + card/button, docked at the right end of the footer row.
+   The footer reserves --nlq-dock-width (styles.css), so the pill never covers "Source code",
+   "AGPL-3.0-only" or anything else in it. z-index 40 sits under the modal layer (Tailwind z-50), so
+   a dialog and its backdrop dim the pill instead of the pill floating undimmed above them. */
 .nlq-pill-root {
     position: fixed;
-    inset: auto 0 16px 0;
+    inset: auto 0 5px 0;
+    padding-right: 1rem;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px;
-    z-index: 1500;
+    z-index: 40;
     pointer-events: none;
     /* The visual viewport; nlq-pill.js keeps these in step with it. */
     --nlq-viewport-left: 0px;
@@ -19,12 +24,12 @@
 /* position: fixed measures from the layout viewport, which on a phone can be larger than what is on
    screen: pinch zoom, an on-screen keyboard, or a page laid out wider than the screen, which once
    put the pill 237 px below the bottom of a 390x844 phone. nlq-pill.js copies the visual viewport
-   into these properties and adds this class, so the pill sits 16 px above the bottom of what can be
+   into these properties and adds this class, so the pill sits 5 px above the bottom of what can be
    seen. Without the visualViewport API the placement above stands. */
 .nlq-pill-root--visual {
     inset: auto;
     left: var(--nlq-viewport-left);
-    top: calc(var(--nlq-viewport-top) + var(--nlq-viewport-height) - 16px);
+    top: calc(var(--nlq-viewport-top) + var(--nlq-viewport-height) - 5px);
     width: var(--nlq-viewport-width);
     transform: translateY(-100%);
 }
