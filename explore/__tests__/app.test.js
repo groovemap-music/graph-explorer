@@ -1744,6 +1744,39 @@ describe('ExploreApp helper methods', () => {
         });
     });
 
+    describe('ExploreApp Back/Forward (popstate)', () => {
+        it('reloads the entity in the address and search box without pushing history', async () => {
+            history.replaceState(null, '', '/');
+            const app = new ExploreApp();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            app.activePane = 'explore';
+            app._loadExplore = vi.fn().mockResolvedValue(undefined);
+            document.getElementById('searchInput').value = 'The Placeholder Band';
+            const pushStateSpy = vi.spyOn(history, 'pushState');
+
+            history.replaceState(null, '', '?name=Radiohead&type=artist');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(app._loadExplore).toHaveBeenCalledWith('Radiohead', 'artist', null);
+            expect(document.getElementById('searchInput').value).toBe('Radiohead');
+            expect(app.currentQuery).toBe('Radiohead');
+            expect(pushStateSpy).not.toHaveBeenCalled();
+            pushStateSpy.mockRestore();
+            app.lifecycle.destroy();
+        });
+
+        it('stops listening once destroyed', async () => {
+            history.replaceState(null, '', '/');
+            const app = new ExploreApp();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const restore = vi.spyOn(app, '_restoreFromUrl').mockResolvedValue(undefined);
+            app.lifecycle.destroy();
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            expect(restore).not.toHaveBeenCalled();
+        });
+    });
+
     describe('ExploreApp._loadTrends', () => {
         beforeEach(() => {
             // See the matching comment in the _loadExplore describe block:

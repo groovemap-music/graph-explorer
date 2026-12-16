@@ -1137,10 +1137,10 @@ class ExploreApp {
     // Search & graph
     // ------------------------------------------------------------------ //
 
-    async _onSearch(name, id = null) {
+    async _onSearch(name, id = null, { pushHistory = true } = {}) {
         this.currentQuery = name;
         this.currentQueryId = this.searchType === 'label' ? id : null;
-        this._pushState(name, this.searchType, this.currentQueryId);
+        if (pushHistory) this._pushState(name, this.searchType, this.currentQueryId);
 
         if (this.activePane === 'explore') {
             await this._loadExplore(name, this.searchType, this.currentQueryId);
@@ -1490,7 +1490,9 @@ class ExploreApp {
         history.pushState({ name, type }, '', `?${params}`);
     }
 
-    async _restoreFromUrl() {
+    // fromHistory: the address already holds this entry (Back/Forward), so the
+    // load must not push another one on top of it.
+    async _restoreFromUrl({ fromHistory = false } = {}) {
         const params = new URLSearchParams(window.location.search);
         const snapshotToken = params.get('snapshot');
         if (snapshotToken) {
@@ -1503,7 +1505,7 @@ class ExploreApp {
         if (name && type) {
             this._setSearchType(type);
             document.getElementById('searchInput').value = name;
-            this._onSearch(name, id);
+            await this._onSearch(name, id, { pushHistory: !fromHistory });
         }
     }
 

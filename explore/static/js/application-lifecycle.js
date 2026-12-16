@@ -5,6 +5,9 @@ class ApplicationLifecycle {
         this._accountUnsubscribe = null;
         this._startup = null;
         this._destroyed = false;
+        this._onPopState = () => {
+            if (!this._destroyed) this.app._restoreFromUrl({ fromHistory: true });
+        };
     }
 
     start() {
@@ -15,6 +18,7 @@ class ApplicationLifecycle {
             if (!this._destroyed) this.app._onAccountChange?.(account);
         }) || null;
         this.app._bindEvents();
+        window.addEventListener('popstate', this._onPopState);
         this._startup = this.app._initAuth()
             .then(() => this.app._restoreFromUrl())
             .catch((err) => {
@@ -27,6 +31,7 @@ class ApplicationLifecycle {
     destroy() {
         if (this._destroyed) return;
         this._destroyed = true;
+        window.removeEventListener('popstate', this._onPopState);
         if (typeof this._authUnsubscribe === 'function') this._authUnsubscribe();
         if (typeof this._accountUnsubscribe === 'function') this._accountUnsubscribe();
         this.app.timeline?.destroy?.();
