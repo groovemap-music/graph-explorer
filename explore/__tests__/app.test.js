@@ -1231,7 +1231,7 @@ describe('ExploreApp helper methods', () => {
                 return heading?.textContent === 'Collaborators';
             });
             expect(collabSection).toBeDefined();
-            expect(window.collaboratorsPanel.load).toHaveBeenCalledWith('42');
+            expect(window.collaboratorsPanel.load).toHaveBeenCalledWith('42', collabSection.querySelector('#collaboratorsContainer'));
         });
     });
 
