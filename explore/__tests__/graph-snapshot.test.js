@@ -75,7 +75,7 @@ function setupDOM() {
     });
 }
 
-describe('GraphVisualization snapshot/restore/clearAll/addEntity', () => {
+describe('GraphVisualization snapshot/restore', () => {
     let graph;
 
     beforeAll(() => {
@@ -113,23 +113,12 @@ describe('GraphVisualization snapshot/restore/clearAll/addEntity', () => {
         expect(graph._render).toHaveBeenCalled();
     });
 
-    it('clearAll empties nodes and links and calls _render', () => {
-        graph.nodes = [{ id: '1' }];
-        graph.links = [{ source: '1', target: '2' }];
-        graph._render = vi.fn();
-        graph.clearAll();
-        expect(graph.nodes).toEqual([]);
-        expect(graph.links).toEqual([]);
-        expect(graph._render).toHaveBeenCalled();
-    });
-
-    it('addEntity appends a node and calls _render', () => {
-        graph.nodes = [];
-        graph._render = vi.fn();
-        graph.addEntity({ name: 'Aphex Twin', entity_type: 'artist' });
-        expect(graph.nodes).toHaveLength(1);
-        expect(graph.nodes[0]).toMatchObject({ id: 'Aphex Twin', name: 'Aphex Twin', type: 'artist' });
-        expect(graph._render).toHaveBeenCalled();
+    it('an undo back to an empty graph brings the invitation back, and one with nodes hides it', () => {
+        const placeholder = document.getElementById('graphPlaceholder');
+        graph.restore({ nodes: [{ id: '2', name: 'Kraftwerk', type: 'artist' }], links: [] });
+        expect(placeholder.classList.contains('hidden')).toBe(true);
+        graph.restore({ nodes: [], links: [] });
+        expect(placeholder.classList.contains('hidden')).toBe(false);
     });
 });
 

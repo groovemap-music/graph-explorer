@@ -18,11 +18,11 @@ function makeApp() {
     return {
         activePane: 'explore',
         _switchPane: vi.fn(),
-        _loadExplore: vi.fn(),
+        _loadExplore: vi.fn().mockResolvedValue(true),
         graph: {
             centerName: 'Kraftwerk',
-            clearAll: vi.fn(),
-            addEntity: vi.fn(),
+            nodes: [],
+            addExploreRoot: vi.fn().mockResolvedValue(true),
             highlightPath: vi.fn().mockReturnValue(2),
             snapshot: vi.fn().mockReturnValue({ nodes: [], links: [], highlight: [] }),
             restore: vi.fn(),
@@ -104,15 +104,82 @@ describe('buildHandlers', () => {
         expect(() => handlers.switchPane({ pane: 'trends' })).toThrow(/not available/);
     });
 
-    it('seedGraph clears when replace=true', () => {
-        handlers.seedGraph({ entities: [{ name: 'Kraftwerk', entity_type: 'artist' }], replace: true });
-        expect(app.graph.clearAll).toHaveBeenCalled();
-        expect(app.graph.addEntity).toHaveBeenCalledWith({ name: 'Kraftwerk', entity_type: 'artist' });
-    });
+    describe('seedGraph (gm-graph-explorer-wxdx)', () => {
+        const SEEDS = [
+            { name: 'Kraftwerk', entity_type: 'artist' },
+            { name: 'Kling Klang', entity_type: 'label' },
+            { name: 'Krautrock', entity_type: 'style' },
+        ];
+        const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-    it('seedGraph throws with nothing to add, and clears nothing', () => {
-        expect(() => handlers.seedGraph({ entities: [], replace: true })).toThrow(/no entities/);
-        expect(app.graph.clearAll).not.toHaveBeenCalled();
+        it('explores the first entity, then draws the rest beside it once it is drawn', async () => {
+            let drawn;
+            app._loadExplore.mockReturnValue(new Promise((resolve) => { drawn = resolve; }));
+            handlers.seedGraph({ entities: SEEDS, replace: true });
+
+            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            // Nothing joins a graph that is not drawn yet.
+            await settle();
+            expect(app.graph.addExploreRoot).not.toHaveBeenCalled();
+
+            drawn(true);
+            await settle();
+            expect(app.graph.addExploreRoot.mock.calls).toEqual([['Kling Klang', 'label'], ['Krautrock', 'style']]);
+        });
+
+        it('explores into an empty graph even when the answer did not ask to replace it', async () => {
+            handlers.seedGraph({ entities: SEEDS.slice(0, 2), replace: false });
+            await settle();
+            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app.graph.addExploreRoot.mock.calls).toEqual([['Kling Klang', 'label']]);
+        });
+
+        it('adds the rest to nothing when the first explore drew nothing', async () => {
+            app._loadExplore.mockResolvedValue(false);
+            handlers.seedGraph({ entities: SEEDS, replace: true });
+            await settle();
+            expect(app.graph.addExploreRoot).not.toHaveBeenCalled();
+        });
+
+        it('adds every entity to a drawn graph it was not asked to replace', async () => {
+            app.graph.nodes = [{ id: 'center-1', isCenter: true }];
+            handlers.seedGraph({ entities: SEEDS.slice(0, 2), replace: false });
+            await settle();
+            expect(app._loadExplore).not.toHaveBeenCalled();
+            expect(app.graph.addExploreRoot.mock.calls).toEqual([['Kraftwerk', 'artist'], ['Kling Klang', 'label']]);
+        });
+
+        it('replaces a drawn graph when asked to', async () => {
+            app.graph.nodes = [{ id: 'center-1', isCenter: true }];
+            handlers.seedGraph({ entities: SEEDS.slice(0, 1), replace: true });
+            await settle();
+            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app.graph.addExploreRoot).not.toHaveBeenCalled();
+        });
+
+        it('centres the first entity Explore can centre, passing over a release', async () => {
+            handlers.seedGraph({ entities: [{ name: 'Autobahn', entity_type: 'release' }, ...SEEDS.slice(0, 2)], replace: true });
+            await settle();
+            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app.graph.addExploreRoot.mock.calls).toEqual([['Kling Klang', 'label']]);
+        });
+
+        it('says Explore cannot centre releases when that is all there is, and loads nothing', () => {
+            expect(() => handlers.seedGraph({ entities: [{ name: 'Autobahn', entity_type: 'release' }], replace: true }))
+                .toThrow(/not a release/);
+            expect(app._loadExplore).not.toHaveBeenCalled();
+        });
+
+        it('throws with nothing to add, and loads nothing', () => {
+            expect(() => handlers.seedGraph({ entities: [], replace: true })).toThrow(/no entities/);
+            expect(app._loadExplore).not.toHaveBeenCalled();
+        });
+
+        it('throws when the graph cannot take more than one entity, and loads nothing', () => {
+            delete app.graph.addExploreRoot;
+            expect(() => handlers.seedGraph({ entities: SEEDS, replace: true })).toThrow(/The graph is not available/);
+            expect(app._loadExplore).not.toHaveBeenCalled();
+        });
     });
 
     it('focusNode triggers _loadExplore', () => {

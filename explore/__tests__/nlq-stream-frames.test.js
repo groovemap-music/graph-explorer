@@ -137,10 +137,10 @@ function makeApp() {
         activePane: 'explore',
         currentEntity: null,
         _switchPane: vi.fn(),
-        _loadExplore: vi.fn(),
+        _loadExplore: vi.fn().mockResolvedValue(true),
         graph: {
-            clearAll: vi.fn(),
-            addEntity: vi.fn(),
+            nodes: [],
+            addExploreRoot: vi.fn().mockResolvedValue(true),
             snapshot: vi.fn().mockReturnValue({ nodes: [], links: [] }),
             restore: vi.fn(),
         },

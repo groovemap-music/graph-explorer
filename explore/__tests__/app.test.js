@@ -2447,7 +2447,8 @@ describe('ExploreApp helper methods', () => {
             app.graph.onExpandsComplete = null;
             app.graph.nodes = [];
 
-            await app._loadExplore('Radiohead', 'artist');
+            // It says it drew the graph: the Ask pill's seed_graph adds the other entities only then.
+            await expect(app._loadExplore('Radiohead', 'artist')).resolves.toBe(true);
 
             expect(window.apiClient.explore).toHaveBeenCalledWith('Radiohead', 'artist', null);
             expect(app.graph.setExploreData).toHaveBeenCalledWith(exploreData);
@@ -2529,7 +2530,8 @@ describe('ExploreApp helper methods', () => {
                 window.apiClient.explore.mockRejectedValue(new TypeError('Failed to fetch'));
                 const app = new ExploreApp();
 
-                await expect(app._loadExplore('Radiohead', 'artist')).resolves.toBeUndefined();
+                // It resolves, saying it drew nothing, rather than throwing.
+                await expect(app._loadExplore('Radiohead', 'artist')).resolves.toBe(false);
 
                 expect(placeholderText()).toContain('GrooveMap cannot reach its catalog right now');
                 expect(document.getElementById('graphLoading').classList.contains('active')).toBe(false);
@@ -2638,9 +2640,29 @@ describe('ExploreApp helper methods', () => {
             app.graph.setExploreData.mockClear();
 
             resolveA(dataA);
-            await loadA;
+            // The stale load says it drew nothing, so nothing is added to B's graph on A's behalf.
+            await expect(loadA).resolves.toBe(false);
+            await expect(loadB).resolves.toBe(true);
 
             expect(app.graph.setExploreData).not.toHaveBeenCalled();
+        });
+        it('says it drew nothing when a newer explore replaces its graph while the timeline loads (gm-graph-explorer-wxdx)', async () => {
+            window.apiClient.explore.mockResolvedValue({ center: { id: 'A', type: 'artist' }, categories: [] });
+            window.authManager.isLoggedIn.mockReturnValue(false);
+            const app = new ExploreApp();
+            app.graph.setExploreData = vi.fn();
+            app.graph._pendingExpands = 0;
+            app.graph.nodes = [];
+            let timelineLoaded;
+            app.timeline.init = vi.fn(() => new Promise((resolve) => { timelineLoaded = resolve; }));
+
+            const loadA = app._loadExplore('A', 'artist');
+            await vi.waitFor(() => expect(app.timeline.init).toHaveBeenCalled());
+            app._exploreRequestId += 1; // a newer explore started
+            timelineLoaded();
+
+            // So an Ask answer adds its other entities to no graph but the one it drew.
+            await expect(loadA).resolves.toBe(false);
         });
     });
 
