@@ -8,6 +8,8 @@ be icons: a subset that dropped the ligatures draws the icon's name as text inst
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -45,3 +47,43 @@ def test_the_first_load_is_light_and_loads_charts_when_one_is_drawn(page: Page, 
     assert page.evaluate("typeof window.Plotly") == "undefined"
     page.evaluate("window.ChartTheme.whenPlotly((P) => { window.__plotlyReady = typeof P.newPlot; })")
     page.wait_for_function("() => window.__plotlyReady === 'function'")
+
+
+@pytest.mark.e2e
+def test_the_first_screen_offers_examples_that_draw_a_graph_or_open_the_atlas(page: Page, explore_url: str) -> None:
+    """The first screen gives a new visitor something to do (gm-graph-explorer-vxdg).
+
+    The ship-readiness judge found a blank canvas, a five-colour legend for a graph that was not
+    there, and one sentence; Strata and the Genre Atlas were behind a search and a tab. Under the
+    sentence there are now three example searches and one that opens the Atlas, and the legend
+    waits for a graph. They cost the first load nothing: no explore call until one is chosen.
+    """
+    explores: list[str] = []
+    page.on("request", lambda request: explores.append(request.url) if "/api/explore?" in request.url else None)
+    page.goto(explore_url, wait_until="networkidle")
+    page.wait_for_function("() => !!window.exploreApp")
+
+    examples = page.locator("#graphExamples")
+    expect(page.locator("#graphPlaceholderText")).to_have_text("Search for an artist, genre, label, or style to start exploring")
+    for name in ("Kraftwerk", "Electronic", "Warp Records", "Open the Genre Atlas"):
+        expect(examples.get_by_role("button", name=name)).to_be_visible()
+    expect(page.locator("#graphLegend")).to_be_hidden()
+    assert explores == []
+
+    # An example runs its search, as if it had been typed: the graph is drawn, the legend with it,
+    # and the address records the search.
+    examples.get_by_role("button", name="Kraftwerk").click()
+    expect(page.locator("#graphPlaceholder")).to_be_hidden(timeout=10_000)
+    expect(page.locator("#graphSvg .node-label").first).to_be_attached(timeout=10_000)
+    expect(page.locator("#graphLegend")).to_be_visible()
+    expect(page.locator("#searchInput")).to_have_value("Kraftwerk")
+    assert len(explores) == 1 and "name=Kraftwerk" in explores[0] and "type=artist" in explores[0], explores
+    assert "name=Kraftwerk" in page.url and "type=artist" in page.url, page.url
+
+    # On a fresh first screen, the Atlas example opens the Genres pane, which opens on the atlas.
+    page.goto(explore_url)
+    page.wait_for_function("() => !!window.exploreApp")
+    examples.get_by_role("button", name="Open the Genre Atlas").click()
+    expect(page.locator("#genresPane")).to_have_class(re.compile(r"\bactive\b"))
+    expect(page.locator("#atlasTitle")).to_have_text("Genre Atlas")
+    expect(page.locator("#atlasSummary")).to_contain_text("16 genres", timeout=15_000)

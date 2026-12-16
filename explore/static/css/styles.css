@@ -725,6 +725,32 @@
     color: inherit;
 }
 
+/* Under 768 px the column of graph controls (56 px from the right edge) would cover a centred
+   invitation, so it sits in the room left of them, with smaller chips and no big icon. */
+@media (max-width: 767.98px) {
+    .graph-placeholder {
+        left: 12px;
+        right: 68px;
+        width: auto;
+        transform: translateY(-50%);
+    }
+
+    #graphPlaceholderIcon {
+        display: none;
+    }
+
+    .graph-examples {
+        margin-top: 10px;
+        gap: 6px;
+    }
+
+    .graph-example-chip {
+        min-height: 32px;
+        padding: 4px 10px;
+        font-size: 0.8125rem;
+    }
+}
+
 /* A landscape phone leaves the graph about 200 px of height: drop the big icon so the sentence and
    the examples fit. */
 @media (max-height: 500px) {

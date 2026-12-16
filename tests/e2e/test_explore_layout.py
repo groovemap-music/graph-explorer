@@ -58,6 +58,10 @@ def _inside(inner: dict[str, float], outer: dict[str, Any]) -> bool:
     )
 
 
+def _overlaps(a: dict[str, float], b: dict[str, float]) -> bool:
+    return a["x"] < b["right"] - 1 and b["x"] < a["right"] - 1 and a["y"] < b["bottom"] - 1 and b["y"] < a["bottom"] - 1
+
+
 def _open_panel(page: Page) -> None:
     page.evaluate("window.exploreApp._onNodeClick('1', 'artist')")
     expect(page.locator("#infoPanelTitle")).not_to_have_text("Details", timeout=5000)
@@ -94,10 +98,19 @@ def test_a_closed_panel_leaves_the_graph_the_whole_pane(page: Page, explore_url:
         if width >= 768:
             assert _box(page, "#infoPanel")["width"] == 0, size
 
-        # The legend and every zoom control are inside the graph, not clipped off it.
-        for selector in ("#graphLegend", "#zoomInBtn", "#zoomOutBtn", "#zoomResetBtn", "#fullscreenBtn", "#shareBtn"):
+        # Every zoom control, and the empty graph's invitation with its examples, are inside the
+        # graph, not clipped off it. The legend waits for a graph to key.
+        expect(page.locator("#graphLegend")).to_be_hidden()
+        for selector in ("#graphExamples", "#zoomInBtn", "#zoomOutBtn", "#zoomResetBtn", "#fullscreenBtn", "#shareBtn"):
             expect(page.locator(selector)).to_be_visible()
             assert _inside(_box(page, selector), graph), (size, selector, _box(page, selector), graph)
+        # Nothing of the invitation is under the controls (at 320 px the column covered a chip).
+        controls = _box(page, "#graphControls")
+        for selector in ("#graphPlaceholderText", "#graphExamples"):
+            assert not _overlaps(_box(page, selector), controls), (size, selector, _box(page, selector), controls)
+        page.evaluate("window.exploreApp._onSearch('Radiohead')")
+        expect(page.locator("#graphLegend")).to_be_visible(timeout=10_000)
+        assert _inside(_box(page, "#graphLegend"), graph), (size, _box(page, "#graphLegend"), graph)
 
 
 @pytest.mark.e2e

@@ -1081,7 +1081,7 @@ describe('ExploreApp helper methods', () => {
             expect(app.searchType).toBe(type);
             expect(document.getElementById('searchInput').value).toBe(name);
             expect(document.getElementById('searchTypeBtn').textContent.toLowerCase()).toBe(type);
-            // The search is in the address, so Back returns to the empty graph and a reload keeps it.
+            // The search is in the address, as a typed one is, so a reload or a shared link keeps it.
             expect(push).toHaveBeenCalledWith({ name, type }, '', `?${new URLSearchParams({ name, type })}`);
             push.mockRestore();
         });
