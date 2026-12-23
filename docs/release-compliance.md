@@ -148,7 +148,7 @@ running the journeys against the no-WebGL fallback, which has journeys of its ow
 ## Automation
 
 The thin CI and release callers pin `groovemap-music/automation` independently, both at
-`233a6a1d2c29f8c8fe6a7c36b19dc385936a044c`. That revision provides the `platforms` input, attests the
+`8e00573c94eac5e4f9a5cad6b989b51f6572fde5`. That revision provides the `platforms` input, attests the
 image index, and annotates the index with the platform images' description labels. The release
 caller sets `platforms: linux/amd64,linux/arm64`, so a version tag publishes one multi-platform
 image index: each platform builds on a native runner (`ubuntu-24.04-arm` for arm64, with no
