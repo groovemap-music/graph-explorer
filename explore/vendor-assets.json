@@ -86,7 +86,7 @@
       "id": "marked",
       "name": "Marked",
       "package": "marked",
-      "version": "18.4.1",
+      "version": "18.4.2",
       "declared_license": "MIT",
       "selected_license": "MIT",
       "homepage": "https://marked.js.org",
@@ -95,7 +95,7 @@
         "path": "LICENSE",
         "sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c"
       },
-      "license_destination": "licenses/marked-18.4.1-MIT.txt",
+      "license_destination": "licenses/marked-18.4.2-MIT.txt",
       "outputs": ["marked.mjs"]
     },
     {
@@ -118,7 +118,7 @@
       "id": "inter",
       "name": "Inter",
       "package": "@fontsource/inter",
-      "version": "5.3.1",
+      "version": "5.3.2",
       "declared_license": "OFL-1.1",
       "selected_license": "OFL-1.1",
       "homepage": "https://fontsource.org/fonts/inter",
@@ -127,7 +127,7 @@
         "path": "LICENSE",
         "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345"
       },
-      "license_destination": "licenses/inter-5.3.1-OFL-1.1.txt",
+      "license_destination": "licenses/inter-5.3.2-OFL-1.1.txt",
       "outputs": [
         "fonts/inter/latin-400.css",
         "fonts/inter/latin-500.css",
@@ -193,7 +193,7 @@
       "id": "material-symbols",
       "name": "Material Symbols",
       "package": "material-symbols",
-      "version": "0.50.0",
+      "version": "0.51.0",
       "declared_license": "Apache-2.0",
       "selected_license": "Apache-2.0",
       "homepage": "https://marella.github.io/material-symbols/demo/",
@@ -202,7 +202,7 @@
         "path": "LICENSE",
         "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
       },
-      "license_destination": "licenses/material-symbols-0.50.0-Apache-2.0.txt",
+      "license_destination": "licenses/material-symbols-0.51.0-Apache-2.0.txt",
       "outputs": [
         "fonts/material-symbols/outlined.css",
         "fonts/material-symbols/material-symbols-outlined.woff2"
