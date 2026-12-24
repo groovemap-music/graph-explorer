@@ -121,6 +121,7 @@ describe('GraphVisualization', () => {
         };
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
     });
 

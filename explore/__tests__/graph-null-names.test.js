@@ -70,6 +70,7 @@ describe('GraphLabels', () => {
         delete globalThis.window;
         globalThis.window = globalThis;
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
     });
 
     it('treats null, undefined, blank and non-string names as missing', () => {
@@ -117,6 +118,7 @@ describe('GraphVisualization with null-named explore rows', () => {
         }
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
     });
 

@@ -90,6 +90,7 @@ describe('GraphVisualization snapshot/restore', () => {
         setupDOM();
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
     });
 
@@ -153,6 +154,7 @@ describe('shareable snapshots carry no Taste Strata layer', () => {
         setupDOM();
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
     });
 
