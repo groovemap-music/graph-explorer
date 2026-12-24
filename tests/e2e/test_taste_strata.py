@@ -30,6 +30,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.conftest import mock_catalog_url
 from tests.e2e.test_genre_atlas import _open_atlas, _table_row
 from tests.explore_test_app import MOCK_TOKEN
 
@@ -250,7 +251,7 @@ def test_a_fit_check_lands_on_the_atlas_over_the_collectors_layer(page: Page, ex
     _sign_in(page)
     page.goto(explore_url, wait_until="domcontentloaded", timeout=30_000)
     page.wait_for_function("() => !!window.exploreApp", timeout=10_000)
-    page.request.delete(f"{explore_url}/api/activity/events")
+    page.request.delete(f"{mock_catalog_url(explore_url)}/_test/activity-events")
     page.locator('.nav-link[data-pane="fit"]').click()
     expect(page.locator("#fitPicker")).to_be_visible(timeout=10_000)
     page.locator("#fitSearchInput").fill("Never Gonna")
@@ -302,7 +303,7 @@ def test_a_fit_check_lands_on_the_atlas_over_the_collectors_layer(page: Page, ex
     with page.expect_response(lambda response: response.url.endswith("/api/activity/events") and response.request.method == "POST") as posted:
         page.locator('[data-outcome="dismiss"]').click()
     assert posted.value.status == 202
-    events = page.request.get(f"{explore_url}/api/activity/events").json()["events"]
+    events = page.request.get(f"{mock_catalog_url(explore_url)}/_test/activity-events").json()["events"]
     assert [(event["event_type"], event["impression_id"]) for event in events] == [("fit.dismissed", FIT_IMPRESSION)]
     expect(page.locator(".fit-card")).to_have_count(0)
     # With no card the landing point is taken off the atlas, and the collector's layer stays.
