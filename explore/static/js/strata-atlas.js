@@ -342,7 +342,11 @@ export class GenreAtlas {
             views.append(button);
             return button;
         });
-        toolbar.append(time, recorded, views, planes, reset);
+        // Under 640 px the renderer moves its plane labels (Credits, Styles, Masters, and their
+        // counts) in here, so they wrap with the toolbar and never sit over the genre labels.
+        const planeDock = el(doc, 'div', 'atlas-plane-dock');
+        planeDock.setAttribute('aria-hidden', 'true');
+        toolbar.append(time, recorded, views, planes, planeDock, reset);
 
         const body = el(doc, 'div', 'atlas-body');
         const stageWrap = el(doc, 'div', 'atlas-stage-wrap');
@@ -387,7 +391,7 @@ export class GenreAtlas {
         root.append(head, toolbar, body);
 
         this.root = root;
-        this.ui = { summary, range, output, note, strip, play, planeButtons, reset, stage, help, message, rule, legend, selection, taste, landing, recorded, recordedRange, recordedOutput, viewButtons, tableWrap, table, tableStatus, tableNote, stageOnly: [planes, reset] };
+        this.ui = { planeDock, summary, range, output, note, strip, play, planeButtons, reset, stage, help, message, rule, legend, selection, taste, landing, recorded, recordedRange, recordedOutput, viewButtons, tableWrap, table, tableStatus, tableNote, stageOnly: [planes, planeDock, reset] };
         recordedRange.addEventListener('input', () => this.setTasteYear(Number(recordedRange.value)));
         range.addEventListener('input', () => this.setYear(Number(range.value)));
         play.addEventListener('click', () => (this.playHandle === null ? this.play() : this.pause()));
@@ -511,7 +515,7 @@ export class GenreAtlas {
                 return;
             }
             try {
-                this.renderer = (this.createRenderer || ((stage) => new rendererModule.AtlasRenderer(stage, { cotags: (style) => this.cotags.get(style) || [] })))(this.ui.stage);
+                this.renderer = (this.createRenderer || ((stage) => new rendererModule.AtlasRenderer(stage, { planeDock: this.ui.planeDock, cotags: (style) => this.cotags.get(style) || [] })))(this.ui.stage);
             } catch {
                 this.showMessage(NO_WEBGL);
                 return;
