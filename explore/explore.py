@@ -191,6 +191,9 @@ app = FastAPI(
     version=__version__,
     default_response_class=JSONResponse,
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 _STATIC_DIR = Path(__file__).parent / "static"

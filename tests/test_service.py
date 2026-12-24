@@ -62,9 +62,15 @@ def test_health_data_is_service_specific() -> None:
     datetime.fromisoformat(data["timestamp"])
 
 
-def test_app_and_openapi_version_follow_package_version(test_client: TestClient) -> None:
+def test_app_version_follows_package_version() -> None:
     assert service.app.version == __version__
-    assert test_client.get("/openapi.json").json()["info"]["version"] == __version__
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_api_documentation_routes_are_not_served(test_client: TestClient, path: str) -> None:
+    # The Swagger page loads its script from a CDN; this service vendors every asset, so the
+    # interactive docs and the schema stay off.
+    assert test_client.get(path).status_code == 404
 
 
 def test_startup_identity_is_repository_specific() -> None:
