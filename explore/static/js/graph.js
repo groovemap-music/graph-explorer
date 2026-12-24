@@ -123,28 +123,18 @@ class GraphVisualization {
             const x = n.fx != null ? n.fx : n.x;
             const y = n.fy != null ? n.fy : n.y;
             if (x == null || y == null) return;
-            minX = Math.min(minX, x);
-            minY = Math.min(minY, y);
-            maxX = Math.max(maxX, x);
-            maxY = Math.max(maxY, y);
+            // The label's box counts too, so a wide label at the edge is not cut off.
+            const box = n.labelBox || { dx: -14, dy: -14, w: 28, h: 28 };
+            minX = Math.min(minX, x + box.dx);
+            minY = Math.min(minY, y + box.dy);
+            maxX = Math.max(maxX, x + box.dx + box.w);
+            maxY = Math.max(maxY, y + box.dy + box.h);
         });
 
         if (!isFinite(minX)) return;
 
-        const padding = 60;
-        const graphWidth = maxX - minX || 1;
-        const graphHeight = maxY - minY || 1;
-        const scale = Math.min(
-            (width - padding * 2) / graphWidth,
-            (height - padding * 2) / graphHeight,
-            1.5  // max zoom so small graphs don't get huge
-        );
-        const centerX = (minX + maxX) / 2;
-        const centerY = (minY + maxY) / 2;
-        const tx = width / 2 - centerX * scale;
-        const ty = height / 2 - centerY * scale;
-
-        const transform = d3.zoomIdentity.translate(tx, ty).scale(scale);
+        const fit = GraphLayout.fitTransform({ minX, minY, maxX, maxY }, width, height);
+        const transform = d3.zoomIdentity.translate(fit.x, fit.y).scale(fit.k);
         this.svg.transition().duration(500).call(this.zoom.transform, transform);
     }
 
@@ -488,7 +478,8 @@ class GraphVisualization {
                 return -80;
             }))
             .force('center', d3.forceCenter(width / 2, height / 2))
-            .force('collision', d3.forceCollide().radius(d => this._getNodeRadius(d) + 5));
+            .force('collision', d3.forceCollide().radius(d => this._getNodeRadius(d) + 5))
+            .force('labels', GraphLayout.labelCollisionForce());
 
         // Links
         const link = this.g.append('g')
@@ -517,6 +508,7 @@ class GraphVisualization {
             .on('dblclick', (event, d) => this._onNodeDblClicked(event, d));
 
         // Node shapes
+        const self = this;
         node.each(function(d) {
             const el = d3.select(this);
             const radius = d.isCenter ? 28 : (d.isCategory || d.isRoot) ? 22 : 14;
@@ -604,6 +596,31 @@ class GraphVisualization {
             .style('font-size', d => d.isCenter ? '13px' : (d.isCategory || d.isLoadMore) ? '11px' : '10px')
             .style('font-weight', d => (d.isCenter || d.isRoot) ? '700' : '400')
             .style('fill', d => d.isLoadMore ? 'var(--node-load-more-text)' : d.isCategory ? 'var(--node-category-ink)' : null);
+
+        // Size each box from its label's measured width, and record the label's footprint for the
+        // collision force and the fit. The browser measures; with no layout engine the helper
+        // estimates from the character count.
+        node.each(function(d) {
+            const el = d3.select(this);
+            const textEl = el.select('text.node-label');
+            const textNode = textEl.node && textEl.node();
+            const fontPx = d.isCenter ? 13 : (d.isCategory || d.isLoadMore) ? 11 : 10;
+            const measured = textNode && typeof textNode.getComputedTextLength === 'function'
+                ? textNode.getComputedTextLength() : undefined;
+            const tw = GraphLayout.textWidth(textNode ? textNode.textContent : '', fontPx, measured);
+            if (d.isCategory || d.isLoadMore) {
+                const w = GraphLayout.boxWidth(tw);
+                const h = d.isCategory ? 30.8 : 22;
+                el.select('rect').attr('x', -w / 2).attr('width', w);
+                d.labelBox = { dx: -w / 2, dy: -h / 2, w, h };
+            } else {
+                d.labelBox = { dx: -tw / 2, dy: self._getNodeRadius(d) + 4, w: tw, h: fontPx + 4 };
+            }
+            const r = self._getNodeRadius(d);
+            d.bodyBox = (d.isCategory || d.isLoadMore)
+                ? { dx: d.labelBox.dx, dy: d.labelBox.dy, w: d.labelBox.w, h: d.labelBox.h }
+                : { dx: -r, dy: -r, w: r * 2, h: r * 2 };
+        });
 
         // Simulation tick
         this.simulation.on('tick', () => {
