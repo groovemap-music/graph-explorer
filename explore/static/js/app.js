@@ -406,6 +406,11 @@ function clearLabelPicker(boxId) {
 // The Explore pane's views, and the key the last one chosen is remembered under.
 const EXPLORE_VIEWS = ['graph', 'strata', 'table'];
 const EXPLORE_VIEW_KEY = 'explore.view';
+const GRAPH_HINT_KEY = 'explore.graphHintDismissed';
+// What clicking a node does, worded for the input in use. A touch screen has no double-click
+// (browsers keep double-tap for page zoom), so a touch visitor expands a node from its details.
+const GRAPH_HINT_POINTER = 'Click a node for details, double-click to expand it.';
+const GRAPH_HINT_TOUCH = 'Tap a node for details, then choose Explore in the details to expand it.';
 
 /**
  * Main application controller.
@@ -1210,6 +1215,8 @@ class ExploreApp {
             await this._decorateOwnership();
             if (requestId !== this._exploreRequestId) return false;
             loaded = true;
+            this._graphDrawn = true;
+            this._syncGraphHint();
             this._setExploreArtist(type === 'artist' ? data.center : null);
         } finally {
             if (requestId === this._exploreRequestId) {
@@ -1302,6 +1309,50 @@ class ExploreApp {
         }
     }
 
+    static _graphHintDismissed() {
+        try {
+            return localStorage.getItem(GRAPH_HINT_KEY) === '1';
+        } catch {
+            return false;
+        }
+    }
+
+    /** The hint's wording for the input in use: a coarse pointer with no hover is a touch screen. */
+    static _graphHintText() {
+        const touch = window.matchMedia?.('(pointer: coarse)').matches && window.matchMedia('(hover: none)').matches;
+        return touch ? GRAPH_HINT_TOUCH : GRAPH_HINT_POINTER;
+    }
+
+    /**
+     * Show the graph hint once a graph has drawn, while the graph is the view on screen, unless it
+     * was dismissed. The screen-reader announcement is made once per page load, the first time it shows.
+     */
+    _syncGraphHint() {
+        const hint = document.getElementById('exploreHint');
+        if (!hint) return;
+        const show = this._graphDrawn && this.exploreView === 'graph' && !ExploreApp._graphHintDismissed();
+        if (show) {
+            const text = ExploreApp._graphHintText();
+            document.getElementById('exploreHintText').textContent = text;
+            if (!this._graphHintAnnounced) {
+                this._graphHintAnnounced = true;
+                document.getElementById('exploreHintAnnounce').textContent = text;
+            }
+            if (!this._graphHintWired) {
+                this._graphHintWired = true;
+                document.getElementById('exploreHintDismiss').addEventListener('click', () => {
+                    try {
+                        localStorage.setItem(GRAPH_HINT_KEY, '1');
+                    } catch (err) {
+                        console.warn('Graph hint dismissal not saved', err);
+                    }
+                    this._syncGraphHint();
+                });
+            }
+        }
+        hint.hidden = !show;
+    }
+
     static _saveExploreView(view) {
         // localStorage.setItem throws when storage is full or access is denied. Losing the
         // preference must never break switching the view.
@@ -1335,6 +1386,7 @@ class ExploreApp {
         document.getElementById('exploreGraphStage')?.classList.toggle('hidden', strata);
         document.getElementById('graphContainer')?.classList.toggle('hidden', strata);
         document.getElementById('infoPanel')?.classList.toggle('hidden', strata);
+        this._syncGraphHint();
         if (strata) {
             document.getElementById('infoPanel')?.classList.remove('open');
             if (this.timeline.comparing) this.timeline.exitCompare();
@@ -1550,7 +1602,11 @@ class ExploreApp {
         loading.classList.add('active');
         try {
             const data = await window.apiClient.restoreSnapshot(token);
-            if (data) this.graph.restoreSnapshot(data.nodes, data.center);
+            if (data) {
+                this.graph.restoreSnapshot(data.nodes, data.center);
+                this._graphDrawn = true;
+                this._syncGraphHint();
+            }
         } finally {
             loading.classList.remove('active');
         }
