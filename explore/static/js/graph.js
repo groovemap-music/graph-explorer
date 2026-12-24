@@ -46,7 +46,9 @@ class GraphVisualization {
 
         this.svg
             .attr('width', width)
-            .attr('height', height);
+            .attr('height', height)
+            .attr('role', 'group')
+            .attr('aria-label', 'Relationship graph. Tab to a node, arrow keys move between nodes, Enter opens details, Shift+Enter explores.');
 
         // Zoom behavior
         this.zoom = d3.zoom()
@@ -500,12 +502,17 @@ class GraphVisualization {
             .data(this.nodes)
             .join('g')
             .style('cursor', 'pointer')
+            .attr('class', 'graph-node')
+            .attr('role', 'button')
+            .attr('tabindex', (d, i) => i === 0 ? '0' : '-1')
+            .attr('aria-label', d => this._nodeAriaLabel(d))
             .call(d3.drag()
                 .on('start', (event, d) => this._dragStarted(event, d))
                 .on('drag', (event, d) => this._dragged(event, d))
                 .on('end', (event, d) => this._dragEnded(event, d)))
             .on('click', (event, d) => this._onNodeClicked(event, d))
-            .on('dblclick', (event, d) => this._onNodeDblClicked(event, d));
+            .on('dblclick', (event, d) => this._onNodeDblClicked(event, d))
+            .on('keydown', (event, d) => this._onNodeKeydown(event, d));
 
         // Node shapes
         const self = this;
@@ -673,6 +680,63 @@ class GraphVisualization {
             const nodeId = d.nodeId || d.name;
             this.onNodeClick(nodeId, d.type);
         }
+    }
+
+    // Accessible name: what the node is, then its label ("artist: Aphex Twin").
+    _nodeAriaLabel(d) {
+        const label = GraphLabels.nodeName(d);
+        if (d.isCategory) return `Category: ${label}, ${d.count || 0} items`;
+        if (d.isLoadMore) return `${label}, load more`;
+        return `${d.type || 'node'}: ${label}`;
+    }
+
+    // Keyboard parity with the mouse. Enter/Space open the details a click opens (or load more);
+    // Shift+Enter explores like a double-click. Tab order is roving: one node is tabbable and the
+    // arrow keys (plus Home/End) move between nodes, so a large graph is one tab stop.
+    _onNodeKeydown(event, d) {
+        const key = event.key;
+        if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+            event.preventDefault();
+            if (key === 'Enter' && event.shiftKey) this._onNodeDblClicked(event, d);
+            else this._onNodeClicked(event, d);
+            return;
+        }
+        const dirs = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+        let target = null;
+        if (dirs[key]) {
+            target = this._nearestNode(d, dirs[key]);
+        } else if (key === 'Home') {
+            target = this.nodes[0];
+        } else if (key === 'End') {
+            target = this.nodes[this.nodes.length - 1];
+        } else {
+            return;
+        }
+        event.preventDefault();
+        if (target) this._focusNode(target);
+    }
+
+    // The closest node whose direction from `from` lies within 60 degrees of `dir`.
+    _nearestNode(from, dir) {
+        let best = null;
+        let bestScore = Infinity;
+        for (const n of this.nodes) {
+            if (n === from) continue;
+            const dx = (n.x || 0) - (from.x || 0);
+            const dy = (n.y || 0) - (from.y || 0);
+            const dist = Math.hypot(dx, dy) || 1e-6;
+            if ((dx * dir[0] + dy * dir[1]) / dist < 0.5) continue;
+            if (dist < bestScore) { bestScore = dist; best = n; }
+        }
+        return best;
+    }
+
+    _focusNode(d) {
+        if (!this._nodeSelection) return;
+        this._nodeSelection.attr('tabindex', n => n === d ? '0' : '-1');
+        this._nodeSelection.filter(n => n === d).each(function() {
+            if (this.focus) this.focus();
+        });
     }
 
     _onNodeDblClicked(event, d) {

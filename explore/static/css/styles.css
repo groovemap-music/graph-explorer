@@ -188,6 +188,16 @@
 }
 
 
+/* Graph nodes are keyboard-focusable SVG groups: ring the shape, not the group's box. */
+.graph-node:focus { outline: none; }
+.graph-node:focus-visible > circle,
+.graph-node:focus-visible > rect {
+    stroke: var(--cyan-500);
+    stroke-width: 4px;
+    stroke-dasharray: none;
+}
+
+
 /* Header mark swaps with the theme: icon-dark.svg in dark, icon-light.svg in light */
 .app-logo-img {
     width: 32px;
