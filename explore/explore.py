@@ -158,9 +158,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     logger.info("🚀 Starting GrooveMap graph-explorer")
 
     # Start health server on separate port
-    health_server = HealthServer(8007, get_health_data)
+    # HEALTH_PORT defaults to the port the image's HEALTHCHECK probes. The E2E sessions run side by
+    # side on one host and set it to 0 (any free port) so they do not fight over 8007.
+    health_server = HealthServer(int(os.getenv("HEALTH_PORT", "8007")), get_health_data)
     health_server.start_background()
-    logger.info("🏥 Health server started on port 8007")
+    logger.info("🏥 Health server started", port=health_server.server_address[1])
 
     # Initialize HTTP client during startup to avoid lazy-init race condition
     global _http_client
