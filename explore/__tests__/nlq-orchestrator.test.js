@@ -207,8 +207,8 @@ describe('initNlq orchestrator', () => {
         openAndSubmit('switch to nonsense pane');
 
         const answerSlot = document.querySelector('[data-testid="nlq-pill-answer"]');
-        expect(answerSlot.textContent).not.toContain('✓ switch_pane');
-        expect(answerSlot.textContent).toContain('✗ switch_pane (its arguments were invalid)');
+        expect(answerSlot.textContent).not.toContain('✓ Switched view');
+        expect(answerSlot.textContent).toContain('✗ Could not switch view (its arguments were invalid)');
         expect(app._switchPane).not.toHaveBeenCalledWith('nonsense');
         // Nothing was actually applied, so no Undo affordance should render.
         expect(document.querySelector('[data-testid="nlq-answer-undo"]')).toBeNull();
@@ -262,9 +262,9 @@ describe('initNlq orchestrator', () => {
         openAndSubmit('techno on warp');
 
         const log = document.querySelector('.nlq-action-log').textContent;
-        expect(log).toContain('✓ switch_pane');
-        expect(log).toContain('✗ filter_graph (the graph can be filtered by year only, not by genre)');
-        expect(log).toContain('✗ show_credits (credits are listed for people, and Warp is a label)');
+        expect(log).toContain('✓ Opened Trends');
+        expect(log).toContain('✗ Could not filter the graph (the graph can be filtered by year only, not by genre)');
+        expect(log).toContain('✗ Could not show credits (credits are listed for people, and Warp is a label)');
         expect(log).not.toContain('✓ filter_graph');
         expect(log).not.toContain('✓ show_credits');
     });
@@ -285,7 +285,7 @@ describe('initNlq orchestrator', () => {
 
         openAndSubmit('when did kraftwerk form');
 
-        expect(document.querySelector('.nlq-action-log').textContent).toContain('✓ suggest_followups');
+        expect(document.querySelector('.nlq-action-log').textContent).toContain('✓ Suggested 2 follow-up questions');
         const chips = [...document.querySelectorAll('[data-testid="nlq-followup-chip"]')];
         expect(chips.map((c) => c.textContent)).toEqual(['Who produced Autobahn?', 'Kraftwerk vs Neu!']);
 

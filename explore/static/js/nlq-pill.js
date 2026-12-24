@@ -14,6 +14,7 @@
 
 import { renderSummary } from './nlq-markdown.js';
 import { NlqSuggestions } from './nlq-suggestions.js';
+import { describeApplied, describeFailed } from './nlq-action-words.js';
 
 const RECEIPT_MAX_CHARS = 64;
 const FOLLOWUPS_MAX = 3;
@@ -361,8 +362,8 @@ export class NlqPill {
         // shown as a failure, never as done and never only as a count.
         const failed = answer.failed || [];
         const entries = [
-            ...(answer.appliedActions || []).map((a) => `✓ ${a}`),
-            ...failed.map((f) => `✗ ${f.type} (${f.reason})`),
+            ...(answer.appliedActions || []).map((a) => `✓ ${describeApplied(a)}`),
+            ...failed.map((f) => `✗ ${describeFailed(f)}`),
         ];
         const uncounted = answer.skipped - failed.length;
         const skippedText = uncounted > 0 ? ` (${uncounted} action(s) skipped)` : '';

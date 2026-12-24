@@ -26,13 +26,19 @@ def test_every_action_on_an_empty_page_does_its_job_or_says_why_not(page: Page, 
     _ask(page, "Do every action")
 
     log = page.locator(".nlq-action-log")
-    for applied in ("set_trend_range", "find_path", "show_credits", "open_insight_tile", "suggest_followups"):
+    for applied in (
+        "Set the trend range to 1980 to 1990",
+        "Found a path from Kraftwerk to Daft Punk",
+        "Showed credits for Kraftwerk",
+        "Opened Top Artists in Insights",
+        "Suggested 1 follow-up question",
+    ):
         expect(log).to_contain_text(f"✓ {applied}")
     # Nothing has been explored, so there is no graph to filter or highlight on.
-    expect(log).to_contain_text("✗ filter_graph (there is no graph to filter yet)")
-    expect(log).to_contain_text("✗ highlight_path (none of those nodes is on the graph)")
-    expect(log).not_to_contain_text("✓ filter_graph")
-    expect(log).not_to_contain_text("✓ highlight_path")
+    expect(log).to_contain_text("✗ Could not filter the graph (there is no graph to filter yet)")
+    expect(log).to_contain_text("✗ Could not highlight the path (none of those nodes is on the graph)")
+    expect(log).not_to_contain_text("✓ Filtered")
+    expect(log).not_to_contain_text("✓ Highlighted")
 
     # And each ticked action really changed the page.
     assert page.evaluate("window.exploreApp.trends.getRange()") == {"from": 1980, "to": 1990}
@@ -57,8 +63,8 @@ def test_filter_and_highlight_apply_to_an_explored_graph(page: Page, explore_url
     _ask(page, "Do every action")
 
     log = page.locator(".nlq-action-log")
-    expect(log).to_contain_text("✓ filter_graph")
-    expect(log).to_contain_text("✓ highlight_path")
+    expect(log).to_contain_text("✓ Filtered by year: 1990")
+    expect(log).to_contain_text("✓ Highlighted a path of 1 node")
     expect(page.locator("#timelineYearLabel")).to_have_text("1990")
     expect(page.locator("#graphContainer .node-highlighted")).to_have_count(1)
 
@@ -76,7 +82,7 @@ def test_an_answer_that_seeds_the_graph_explores_it_on_an_empty_page(page: Page,
 
     _ask(page, "What labels has Kraftwerk released on?")
 
-    expect(page.locator(".nlq-action-log")).to_contain_text("✓ seed_graph")
+    expect(page.locator(".nlq-action-log")).to_contain_text("✓ Replaced the graph with 2")
     labels = page.locator("#graphContainer .node-label")
     # The first entity is centred the way a search centres it, the second drawn beside it, and
     # both with their releases.
@@ -105,3 +111,12 @@ def test_an_answer_that_seeds_the_graph_explores_it_on_an_empty_page(page: Page,
     assert graph["bare"] == []
     assert graph["okComputer"] == 1
     assert {"cat-releases", "root-label-100/cat-releases"} <= set(graph["okComputerFrom"])
+
+
+@pytest.mark.e2e
+def test_the_answer_footer_never_shows_internal_action_names(page: Page, explore_url: str) -> None:
+    page.goto(explore_url)
+    _ask(page, "Do every action")
+    log = page.locator(".nlq-action-log")
+    for raw in ("switch_pane", "seed_graph", "filter_graph", "highlight_path", "find_path", "show_credits"):
+        expect(log).not_to_contain_text(raw)

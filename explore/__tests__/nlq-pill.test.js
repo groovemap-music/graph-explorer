@@ -179,14 +179,15 @@ describe('NlqPill state machine', () => {
         pill.setAnswer({
             summary: '**Kraftwerk** is a pioneering German band.',
             entities: [{ name: 'Kraftwerk', type: 'artist' }],
-            appliedActions: ['switch_pane'],
+            appliedActions: [{ type: 'switch_pane', pane: 'insights' }],
             skipped: 0,
         });
         expect(pill.state).toBe('answered');
         const answer = document.querySelector('[data-testid="nlq-pill-answer"]');
         expect(answer).not.toBeNull();
         expect(answer.querySelector('strong')).not.toBeNull();
-        expect(answer.textContent).toContain('switch_pane');
+        expect(answer.textContent).toContain('Opened Insights');
+        expect(answer.textContent).not.toContain('switch_pane');
         // Input still available for follow-ups.
         expect(document.querySelector('[data-testid="nlq-pill-input"]')).not.toBeNull();
     });
@@ -343,7 +344,7 @@ describe('NlqPill state machine', () => {
             failed: [{ type: 'filter_graph', reason: 'the graph can be filtered by year only, not by genre' }],
         });
         const log = document.querySelector('.nlq-action-log').textContent;
-        expect(log).toBe('✓ switch_pane • ✗ filter_graph (the graph can be filtered by year only, not by genre)');
+        expect(log).toBe('✓ Switched view • ✗ Could not filter the graph (the graph can be filtered by year only, not by genre)');
     });
 
     it('shows follow-up chips for the answer they came with, and not for the next one', () => {
