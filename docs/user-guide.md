@@ -51,7 +51,7 @@ sync, snapshots, and catalog data are all performed by `catalog-api` through the
 ## What Ask can do on the page
 
 Besides answering, Ask may change what the page shows. Under each answer it lists every action
-it took with a ✓, and every action it could not take with a ✗ and the reason. Nothing is ticked
+it took with a ✓, in plain words such as "Opened Insights" or "Added 2 to the graph", and every action it could not take with a ✗ and the reason. Nothing is ticked
 that did not happen, and **Undo** puts back the pane, graph, highlight, timeline year and Trends
 range as they were before the answer.
 

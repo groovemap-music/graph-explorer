@@ -121,6 +121,8 @@ export class NlqActionApplier {
         // or a sanitizer-rejected/failed action shows as applied while also
         // being counted as skipped (migration-regression-cu2.39).
         const appliedTypes = [];
+        // The sanitized actions themselves, so the answer footer can say what each one did.
+        const appliedActions = [];
         // Every action that did not apply, with the reason the user is shown. The user guide
         // promises "Unsupported actions remain visible as failures", so a failure is named, not
         // only counted.
@@ -152,13 +154,14 @@ export class NlqActionApplier {
                 handler(payload);
                 applied += 1;
                 appliedTypes.push(clean.type);
+                appliedActions.push(clean);
             } catch (err) {
                 console.error('❌ NLQ action handler failed', clean.type, err);
                 fail(clean.type, err?.message || 'it failed');
             }
         }
 
-        return { applied, skipped, appliedTypes, failed };
+        return { applied, skipped, appliedTypes, appliedActions, failed };
     }
 
     _handlerFor(type) {
