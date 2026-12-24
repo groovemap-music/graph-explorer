@@ -10,6 +10,7 @@ does not read datastore or catalog credentials.
 | --- | --- | --- |
 | `API_BASE_URL` | `http://api:8004` | Base URL for the separately deployed `catalog-api`. Browser `/api/*` requests are forwarded under this base. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:8003` | Comma-separated browser origin allowlist. Empty or unset uses the two development origins shown. |
+| `PUBLIC_URL` | `https://groovemap.music` | Public origin of this deployment. It is written into the page's link-preview tags (`og:url`, `og:image`) so a shared link unfurls with an absolute image URL. No trailing path. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Comma-separated addresses or CIDR networks of the reverse proxies allowed to report the visitor's address and scheme, read by Uvicorn. Set it to your proxy's address whenever Graph Explorer runs behind one; see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `LOG_LEVEL` | `INFO` | Log level for Uvicorn and for `groovemap-runtime`'s structured logger. |
 | `ENVIRONMENT` | `development` | Deployment name written as the `environment` field of every structured log record. It does not change verbosity. |

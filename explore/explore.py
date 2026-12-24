@@ -2,6 +2,7 @@
 """GrooveMap's public graph exploration web application and Catalog API proxy."""
 
 import asyncio
+import html
 import os
 import time
 from collections.abc import AsyncGenerator  # noqa: TC003  # Required for runtime annotation evaluation.
@@ -27,7 +28,7 @@ from common import (
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from explore import __version__
@@ -379,6 +380,22 @@ async def proxy_api(path: str, request: Request) -> Response:
 
     _record_proxy_duration(start, outcome="success")
     return Response(content=proxied.content, status_code=proxied.status_code, headers=headers)
+
+
+PUBLIC_URL_PLACEHOLDER = "__PUBLIC_URL__"
+
+
+def render_index(static_dir: Path, public_url: str) -> str:
+    """index.html with the absolute public origin filled into its link-preview tags."""
+    page = (static_dir / "index.html").read_text(encoding="utf-8")
+    return page.replace(PUBLIC_URL_PLACEHOLDER, html.escape(public_url, quote=True))
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/index.html", include_in_schema=False)
+async def index_page() -> HTMLResponse:
+    """The page, templated so shared links unfurl with an absolute origin from configuration."""
+    return HTMLResponse(render_index(_STATIC_DIR, _runtime_config.public_url))
 
 
 # Serve UI — must be mounted after all API routes so /health and /api/* take priority
