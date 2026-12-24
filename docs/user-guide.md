@@ -11,6 +11,13 @@ Records** (a label) each run that search, and **Open the Genre Atlas** opens the
 node legend appears once a graph is drawn. The examples cost the first load nothing: each asks the
 catalog only when it is chosen.
 
+Once a graph is drawn, one line under the **Graph / Strata / Table** toggle says what a node does.
+With a mouse it reads "Click a node for details, double-click to expand it." On a touch screen, where
+a double-tap is left to the browser's page zoom, it reads "Tap a node for details, then choose
+Explore in the details to expand it." Dismiss it with its close button and it stays away on this
+browser (it is remembered in local storage). Screen readers hear it once, politely, when it first
+appears. From the keyboard, Enter opens a node's details and Shift+Enter expands it.
+
 A search that draws nothing says why, where the graph would be: "No artist named …" when the
 catalog has no entity of that type and name, or "GrooveMap cannot reach its catalog right now"
 when the catalog (or the proxy in front of it) does not answer. The suggestion list likewise says

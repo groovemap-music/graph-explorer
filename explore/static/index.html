@@ -691,6 +691,15 @@ body {
                     <span class="material-symbols-outlined" aria-hidden="true">table_rows</span>Table
                 </button>
             </div>
+            <!-- What a click on a node does. Shown once a graph has drawn; the wording follows the
+                 input in use (explore/static/js/app.js, _syncGraphHint). -->
+            <div class="explore-hint" id="exploreHint" hidden>
+                <span class="explore-hint-text" id="exploreHintText"></span>
+                <button type="button" class="explore-hint-dismiss" id="exploreHintDismiss" aria-label="Dismiss this hint">
+                    <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <div class="explore-hint-announce" id="exploreHintAnnounce" role="status" aria-live="polite"></div>
             <!-- Timeline Scrubber — slides down above the graph -->
             <div class="timeline-scrubber hidden" id="timelineScrubber">
                 <div class="timeline-controls" id="timelineExploreControls">

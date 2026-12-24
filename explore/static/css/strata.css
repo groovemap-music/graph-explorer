@@ -136,6 +136,58 @@
     cursor: not-allowed;
 }
 
+/* The one-line hint under the view toggle: what a click (or tap) on a node does. */
+.explore-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 16px;
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-mid);
+    font-size: 0.8rem;
+    flex-shrink: 0;
+}
+
+.explore-hint[hidden] {
+    display: none;
+}
+
+.explore-hint-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.explore-hint-dismiss {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--inner-bg);
+    color: var(--text-mid);
+    cursor: pointer;
+}
+
+.explore-hint-dismiss .material-symbols-outlined {
+    font-size: 16px;
+}
+
+.explore-hint-dismiss:hover {
+    background: var(--bg-hover);
+}
+
+.explore-hint-announce {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .strata-view {
     flex: 1;
     display: flex;
