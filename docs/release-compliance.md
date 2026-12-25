@@ -147,8 +147,9 @@ running the journeys against the no-WebGL fallback, which has journeys of its ow
 
 ## Automation
 
-The thin CI and release callers pin `groovemap-music/automation` independently, both at
-`8e00573c94eac5e4f9a5cad6b989b51f6572fde5`. That revision provides the `platforms` input, attests the
+The thin CI and release callers pin `groovemap-music/automation` independently, both at release
+`v0.1.0`, written as `@<40 lowercase hex> # vX.Y.Z` so Dependabot can move each pin and its comment
+together (currently `8e00573c94eac5e4f9a5cad6b989b51f6572fde5`). That revision provides the `platforms` input, attests the
 image index, and annotates the index with the platform images' description labels. The release
 caller sets `platforms: linux/amd64,linux/arm64`, so a version tag publishes one multi-platform
 image index: each platform builds on a native runner (`ubuntu-24.04-arm` for arm64, with no
@@ -166,6 +167,29 @@ The pinned `python-libraries` revision is fetched from its public repository, so
 requests private-library credentials. `CODECOV_TOKEN` is the only secret CI maps, explicitly
 rather than through `secrets: inherit`, and uploads fail closed. Infrastructure provides it to
 ordinary Actions and Dependabot under the same name.
+
+### Automation pin guard
+
+`scripts/verify-automation-pin.py` checks that each pin is the release its comment names: the SHA must
+be the commit that `refs/tags/vX.Y.Z` peels to in `groovemap-music/automation` itself
+(`git ls-remote` on that repository's tag and peeled-tag refs). The SHA is never resolved on its own,
+because GitHub also resolves commits that exist only in forks. Parsing fails closed: a line naming the
+repository that is not exactly the pin shape, a backslash, a carriage return or other control or
+line-separator character, and quoted, flow or anchored `uses:` syntax in a workflow are all errors.
+
+- `just hygiene --fetch` (run by `just setup`) verifies every pin against the remote tags, then fetches
+  exactly the verified `reusable-ci.yml` SHA. A cached hygiene script is trusted only with the marker a
+  verified fetch writes. `just check` stays offline: it validates the pin shape and reads the cache.
+- The `Automation pin` job in `ci.yml` runs the same verifier on every pin. It is a plain job beside
+  the reusable `required` job, with `contents: read`, no secrets, `actions/checkout` pinned to a full
+  SHA with `persist-credentials: false`, and the runner's own `python3`. Nothing passes through
+  `setup-command` or `check-command`.
+- `.github/CODEOWNERS` names `.github/workflows/` and the verifier explicitly, although the catch-all
+  entry already covers them.
+- **Repository ruleset (operator action):** add `Automation pin` to the required status checks next to
+  the reusable CI checks. Until then the job reports but cannot block a merge.
+- The repository tests check the pin shape only; `tests/test_verify_automation_pin.py` covers the
+  verifier on recorded `ls-remote` output without the network.
 
 ## Historical planning privacy
 
