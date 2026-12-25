@@ -1,1 +1,6 @@
 * @SimplicityGuy
+
+# Already covered by the catch-all above; named so narrowing it cannot drop the pin guard.
+/.github/workflows/ @SimplicityGuy
+/scripts/verify-automation-pin.py @SimplicityGuy
+/tests/test_verify_automation_pin.py @SimplicityGuy

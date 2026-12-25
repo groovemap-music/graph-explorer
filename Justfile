@@ -25,15 +25,17 @@ hygiene *args:
     #!/usr/bin/env bash
     set -euo pipefail
     set -- {{args}}
-    pin="$(cat .github/workflows/*.yml | sed -nE 's#^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*groovemap-music/automation/\.github/workflows/reusable-ci\.yml@([^[:space:]]+).*#\2#p' | sort -u)"
-    if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
-      echo "ERROR .github/workflows/*.yml must pin reusable-ci.yml to exactly one full commit SHA" >&2
-      exit 2
+    # The pin comes from the fail-closed parser. Fetching first checks each pin's `# vX.Y.Z` tag
+    # against groovemap-music/automation's own refs, so a commit that only exists in a fork is refused.
+    verify=(python3 -I -B scripts/verify-automation-pin.py --print-sha reusable-ci.yml)
+    if [[ "${1:-}" != --fetch ]]; then
+      verify+=(--offline)
     fi
+    pin="$("${verify[@]}")" || exit 2
     cache="$(git rev-parse --git-common-dir)/publication-hygiene"
     script="$cache/$pin.py"
     if [[ "${1:-}" == --fetch ]]; then
-      if [[ ! -s "$script" ]]; then
+      if [[ ! -s "$script" || ! -e "$script.verified" ]]; then
         mkdir -p "$cache"
         work="$(mktemp -d "$cache/fetch.XXXXXX")"
         trap 'rm -rf "$work"' EXIT
@@ -41,10 +43,11 @@ hygiene *args:
         git --git-dir="$work/source" fetch --quiet --depth=1 --no-tags https://github.com/groovemap-music/automation.git "$pin"
         git --git-dir="$work/source" show "$pin:scripts/publication-hygiene.py" > "$work/script.py"
         mv "$work/script.py" "$script"
+        printf '%s\n' "$pin" > "$script.verified"
       fi
       exit 0
     fi
-    if [[ ! -s "$script" ]]; then
+    if [[ ! -s "$script" || ! -e "$script.verified" ]]; then
       echo "ERROR publication hygiene for $pin is not fetched; run: just hygiene --fetch" >&2
       exit 2
     fi

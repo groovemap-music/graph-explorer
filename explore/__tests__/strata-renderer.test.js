@@ -246,7 +246,7 @@ describe('resolve picking through the scene', () => {
         const selected = [];
         renderer.addEventListener('select', (event) => selected.push(event.detail.id));
         const p = renderer.screenPosition(renderer.byId.get('r'));
-        const fire = (type, x, y) => renderer.canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0 }));
+        const fire = (type, x, y) => renderer.canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, button: 0 }));
         fire('pointerdown', p.x, p.y);
         fire('pointerup', p.x, p.y);
         expect(selected).toEqual(['r']);
