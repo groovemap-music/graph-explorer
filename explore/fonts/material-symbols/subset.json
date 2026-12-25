@@ -1,11 +1,11 @@
 {
   "source": {
     "package": "material-symbols",
-    "version": "0.50.0",
+    "version": "0.51.0",
     "file": "material-symbols-outlined.woff2"
   },
   "font": "material-symbols-outlined.woff2",
-  "sha256": "7157b8381ee6eaa8b8bd1d5a411d66fb80d435595b946819da28bc83cd2f68d9",
+  "sha256": "25fbff83cf2cfb3fe0de90cbfd1c5fb554c3095047dabd9d4cb4c70bd8b86f29",
   "icons": [
     "account_circle",
     "account_tree",
