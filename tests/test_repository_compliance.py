@@ -9,47 +9,52 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
+CI_TARGET = "groovemap-music/automation/.github/workflows/reusable-ci.yml@8e00573c94eac5e4f9a5cad6b989b51f6572fde5 # v0.1.0"
 E2E_MATRIX_INPUT = "      e2e-matrix: true\n"
+AUTOMATION_PIN_JOB = "      - run: python3 -I -B scripts/verify-automation-pin.py\n"
+SHA = "8e00573c94eac5e4f9a5cad6b989b51f6572fde5"
 PLATFORMS_INPUT = "      platforms: linux/amd64,linux/arm64\n"
-RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
+RELEASE_TARGET = "groovemap-music/automation/.github/workflows/reusable-release.yml@8e00573c94eac5e4f9a5cad6b989b51f6572fde5 # v0.1.0"
 
 
 @pytest.mark.parametrize(
     ("workflow", "target", "replacement", "accepted"),
     [
         ("ci.yml", CI_TARGET, CI_TARGET, True),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "b80cccb7c514b0e394cbdfc90b386ac0877370fc"), False),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "dbf22ed83d486e9484fc8c6385c7c3e5995700e4"), False),
+        # A Dependabot bump moves the SHA and the version together; the check validates shape, not a fixed SHA.
+        ("ci.yml", CI_TARGET, CI_TARGET.replace(SHA, "b80cccb7c514b0e394cbdfc90b386ac0877370fc").replace("v0.1.0", "v0.2.0"), True),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace(" # v0.1.0", ""), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("# v0.1.0", "# 0.1.0"), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace(SHA, SHA.upper()), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace(SHA, SHA[:12]), False),
         ("ci.yml", CI_TARGET, CI_TARGET.replace("groovemap-music/automation", "foreign/automation"), False),
-        ("ci.yml", CI_TARGET, CI_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "0" * 40), False),
+        ("ci.yml", CI_TARGET, CI_TARGET.replace("groovemap-music/automation", "GrooveMap-Music/Automation"), False),
+        ("ci.yml", CI_TARGET, f'"{CI_TARGET}"', False),
+        ("ci.yml", CI_TARGET + "\n", CI_TARGET + " \n", False),
+        ("ci.yml", AUTOMATION_PIN_JOB, "", False),
         ("ci.yml", E2E_MATRIX_INPUT, "", False),
         ("release.yml", RELEASE_TARGET, RELEASE_TARGET, True),
-        (
-            "release.yml",
-            RELEASE_TARGET,
-            RELEASE_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "833cb464507678c38ab78bd4718ce697399463e9"),
-            False,
-        ),
-        (
-            "release.yml",
-            RELEASE_TARGET,
-            RELEASE_TARGET.replace("233a6a1d2c29f8c8fe6a7c36b19dc385936a044c", "d55ef787d397054b781473162aa6d475a9f376d9"),
-            False,
-        ),
+        ("release.yml", RELEASE_TARGET, RELEASE_TARGET.replace(SHA, "833cb464507678c38ab78bd4718ce697399463e9").replace("v0.1.0", "v0.1.1"), True),
+        ("release.yml", RELEASE_TARGET, RELEASE_TARGET.replace(" # v0.1.0", ""), False),
         ("release.yml", PLATFORMS_INPUT, "", False),
         ("release.yml", PLATFORMS_INPUT, "      platforms: linux/amd64\n", False),
     ],
     ids=[
         "current-ci",
-        "old-ci",
-        "previous-ci",
+        "bumped-ci",
+        "ci-without-version-comment",
+        "ci-version-without-v",
+        "ci-uppercase-sha",
+        "ci-short-sha",
         "foreign-ci-repository",
-        "foreign-ci-revision",
+        "ci-repository-case",
+        "ci-quoted-uses",
+        "ci-trailing-space",
+        "pin-job-removed",
         "matrix-opt-in-removed",
         "unchanged-release",
-        "altered-release",
-        "previous-release",
+        "bumped-release",
+        "release-without-version-comment",
         "platforms-removed",
         "amd64-only-release",
     ],
@@ -82,4 +87,4 @@ def test_actual_checker_enforces_independent_workflow_pins(tmp_path: Path, workf
     )
     assert (result.returncode == 0) is accepted, result.stdout + result.stderr
     if not accepted:
-        assert "AssertionError" in result.stderr
+        assert "AssertionError" in result.stderr or "PinError" in result.stderr

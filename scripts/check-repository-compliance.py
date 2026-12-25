@@ -1,14 +1,13 @@
 """Validate graph-explorer identity, automation, documentation, and exposure policy."""
 
+import importlib.util
 import json
 import re
 from pathlib import Path, PurePosixPath
 
 
 ROOT = Path(__file__).resolve().parents[1]
-AUTOMATION_REVISION = "233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
-CI_AUTOMATION_REVISION = "233a6a1d2c29f8c8fe6a7c36b19dc385936a044c"
-PYTHON_LIBRARIES_REVISION = "1ceb5d23dad01e7dee9cde7e0a3f357b4e5404c1"
+PYTHON_LIBRARIES_REVISION = "a81314453ac6d72870d415567d0fac330e5a9278"
 DESIGN_REVISION = "46763e413dcd326a5b44e68a48b82bb9278b67eb"
 E2E_PROJECTS = {"chromium", "firefox", "webkit", "iphone", "ipad"}
 EXPECTED_BROWSER_COVERAGE = [
@@ -19,6 +18,22 @@ EXPECTED_BROWSER_COVERAGE = [
     }
     for project in ("chromium", "firefox", "webkit", "iphone", "ipad")
 ]
+
+
+_pin_spec = importlib.util.spec_from_file_location("verify_automation_pin", ROOT / "scripts/verify-automation-pin.py")
+assert _pin_spec is not None and _pin_spec.loader is not None
+verify_automation_pin = importlib.util.module_from_spec(_pin_spec)
+_pin_spec.loader.exec_module(verify_automation_pin)
+
+
+def automation_pins(workflow: str, reusable: str) -> list[tuple[str, str]]:
+    """Return (sha, tag) for each pin of `reusable` in a workflow, validating its shape and every pin in the file.
+
+    Only the shape is enforced ('@<40 lowercase hex> # vX.Y.Z'), so a Dependabot bump does not break this check.
+    Whether the SHA is the release its comment names is checked against the remote by scripts/verify-automation-pin.py.
+    """
+    pins = verify_automation_pin.parse_workflow(workflow, (ROOT / ".github/workflows" / workflow).read_text())
+    return [(sha, tag) for _, name, sha, tag in pins if name == reusable]
 
 
 def workflow_jobs(text: str) -> set[str]:
@@ -58,9 +73,19 @@ assert 'cron: "0 4 * * 1"' in ci
 assert "github.actor" not in ci
 assert "dependabot" not in ci.casefold()
 assert "fallback-command" not in ci
-assert workflow_jobs(ci) == {"required"}
-ci_target = re.search(r"groovemap-music/automation/\.github/workflows/reusable-ci\.yml@([^\s]+)", ci)
-assert ci_target is not None and ci_target.group(1) == CI_AUTOMATION_REVISION
+assert workflow_jobs(ci) == {"required", "automation-pin"}
+assert len(automation_pins("ci.yml", "reusable-ci.yml")) == 1
+assert len(verify_automation_pin.parse_workflow("ci.yml", ci)) == 1
+# The caller-owned pin guard: a plain job beside the reusable one, never routed through its commands.
+pin_job = ci.split("\n  automation-pin:\n", 1)[1]
+assert pin_job.count("    name: Automation pin\n") == 1
+assert "    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n    steps:\n" in pin_job
+assert pin_job.count("      - uses: ") == 1
+assert re.search(
+    r"(?m)^      - uses: actions/checkout@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+\n        with:\n          persist-credentials: false\n", pin_job
+)
+assert pin_job.rstrip("\n").endswith("      - run: python3 -I -B scripts/verify-automation-pin.py")
+assert "secrets" not in pin_job and "setup-" not in pin_job and "check-command" not in pin_job
 for required_input in (
     "language: mixed",
     "coverage-command: just coverage",
@@ -134,8 +159,8 @@ assert secret_scan.count("gitleaks dir") == 1
 
 release = (ROOT / ".github/workflows/release.yml").read_text()
 assert "attestations: write" in release
-release_target = re.search(r"groovemap-music/automation/\.github/workflows/reusable-release\.yml@([^\s]+)", release)
-assert release_target is not None and release_target.group(1) == AUTOMATION_REVISION
+assert len(automation_pins("release.yml", "reusable-release.yml")) == 1
+assert len(verify_automation_pin.parse_workflow("release.yml", release)) == 1
 for required_input in (
     "repository-name: graph-explorer",
     "release-command: just release-dry-run",
@@ -156,6 +181,10 @@ for marker in (
     assert marker not in release.lower()
 
 pyproject = (ROOT / "pyproject.toml").read_text()
+codeowners = (ROOT / ".github/CODEOWNERS").read_text()
+assert re.search(r"(?m)^/\.github/workflows/ +@\S+", codeowners)
+assert re.search(r"(?m)^/scripts/verify-automation-pin\.py +@\S+", codeowners)
+
 assert "https://github.com/groovemap-music/python-libraries.git" in pyproject
 assert PYTHON_LIBRARIES_REVISION in pyproject
 # The image installs the runtime wheel this script builds, so it must build the locked revision.
