@@ -9,6 +9,8 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.sse import complete_events
+
 
 @pytest.mark.e2e
 def test_api_request_carries_what_only_the_proxy_adds(page: Page, explore_url: str) -> None:
@@ -49,7 +51,7 @@ def test_the_ask_stream_arrives_in_the_page_chunk_by_chunk(page: Page, explore_u
             for (;;) {
                 const {done, value} = await reader.read();
                 if (done) break;
-                seen.push({at: performance.now() - start, text: decoder.decode(value)});
+                seen.push({at: performance.now() - start, text: decoder.decode(value, {stream: true})});
             }
             return {type: response.headers.get("content-type"), seen};
         }""",
@@ -57,12 +59,12 @@ def test_the_ask_stream_arrives_in_the_page_chunk_by_chunk(page: Page, explore_u
     )
 
     assert chunks["type"].startswith("text/event-stream")
-    seen = chunks["seen"]
-    assert len(seen) >= 3
-    assert "event: actions" in seen[0]["text"]
-    assert "event: result" in seen[-1]["text"]
+    # A reader may split the stream anywhere, so count complete events, not chunks: an event has
+    # arrived with the chunk that completes it.
+    events = complete_events(chunks["seen"])
+    assert [e["event"] for e in events] == ["actions", "progress", "result"]
     # The mock pauses 0.4 s between events: a buffering proxy would deliver the first one with the last.
-    assert seen[-1]["at"] - seen[0]["at"] > 500
+    assert events[-1]["at"] - events[0]["at"] > 500
 
 
 @pytest.mark.e2e
