@@ -3,6 +3,72 @@
 All notable changes to this repository will be recorded here by Commitizen from
 Conventional Commits.
 
+## v0.10.0 (2026-12-26)
+
+### Release notes
+
+Operators upgrading from v0.9.2 should act on these before or during the upgrade:
+
+- **Behind a reverse proxy, set `FORWARDED_ALLOW_IPS`** to the proxy's address or its network, for example `172.18.0.0/16`. Never set it to `*`. Until it lists the proxy, every visitor reaches `catalog-api` with the proxy's address, so per-address limits are shared by all visitors. The proxy must append to `x-forwarded-for` and set `x-forwarded-proto`. See [Behind a reverse proxy](docs/configuration.md#behind-a-reverse-proxy).
+- **On a self-hosted install, set `PUBLIC_URL`** to your public origin. Link previews default to `https://groovemap.music`, so a shared link on your site would otherwise unfurl with the wrong image URL.
+- **`/docs`, `/redoc` and `/openapi.json` are no longer served.**
+- **The `/api` proxy forwards only the operations in the promoted catalog-api contract** (`contracts/catalog-api/graph-explorer/v1/routes.json`). Any other method and path answers `404`. A script that called other `catalog-api` routes through this service must call `catalog-api` directly.
+- **Proxied request bodies over 1 MiB get `413`.**
+- **Every response carries a `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: strict-origin-when-cross-origin`.** Embedding Graph Explorer in another site's frame is refused. Scripts and connections are limited to this origin, so a page that loads third-party scripts or calls another origin from the browser will be blocked.
+
+Main improvements for visitors:
+
+- The graph explains what clicking a node does, and nodes are reachable and usable from the keyboard.
+- An empty graph offers example searches and the Genre Atlas.
+- Ask answers explore the entities they seed, and every Ask action does what it reports or says why it cannot.
+- Shared links unfurl with an absolute preview image.
+- The first load is smaller: the heaviest assets are compressed, cached and deferred.
+- The sign-in modal opens on a clean login step, the header fits a portrait phone, and the graph and its details panel sit side by side.
+- `just demo` runs the app against mock catalog data, so a new reader can see it work without a catalog.
+
+### Feat
+
+- **explore**: say what clicking a node does, once a graph has drawn
+- **explore**: offer example searches and the Genre Atlas on the empty graph
+- **demo**: add just demo and screenshots so a stranger can see the app work
+
+### Fix
+
+- **explore**: re-cut the icon subset from material-symbols 0.51.0
+- **deps**: integrate verified patched runtime and image metadata
+- **packaging**: pin patched runtime and install exact locked wheels
+- **security**: remove obsolete picomatch audit exception
+- **deps**: integrate patched JSON codec security baseline
+- **security**: use patched JSON codec and retain dependency contracts
+- **deps**: align pointer tests and vendor notices with npm updates
+- **explore**: say what an Ask action did in plain words, not its internal name
+- **explore**: give a shared link a preview with an absolute PNG image
+- **explore**: move Genre Atlas plane labels into the toolbar under 640 px
+- **explore**: make graph nodes keyboard reachable and usable
+- **explore**: turn off the public /docs, /redoc and /openapi.json routes
+- **explore**: fit category boxes to their text, keep labels apart, scale zoom to the container
+- **explore**: hold the Ask pill dock offsets as plain lengths
+- **explore**: dock the Ask pill in the footer row and under the modal layer
+- **explore**: explore the entities an Ask answer seeds instead of drawing bare dots
+- **explore**: reload the graph and search box on Back/Forward
+- **explore**: hand the collaborators container to the panel so it renders
+- **proxy**: refuse request bodies over 1 MiB with 413
+- **explore**: forward the real visitor address behind a reverse proxy
+- **explore**: compress, cache and defer the first load's heaviest assets
+- **explore**: set CSP, nosniff, frame and referrer headers on every response
+- **deps**: move groovemap-runtime to the meteorjson revision so just audit passes
+- **deps**: drop the unused direct orjson dependency
+- **explore**: say why a search or an Insights read drew nothing
+- **proxy**: forward only the operations the catalog-api contract declares
+- **proxy**: keep an encoded ? or # inside the forwarded path
+- **nlq**: place the Ask pill against the visual viewport
+- **explore**: fit the header on a portrait phone
+- **explore**: lay the graph and its details panel out as a row
+- **nlq**: refuse focus_node on a release instead of ticking it
+- **nlq**: make every Ask action do what it reports, or name why not
+- **proxy**: refuse paths that leave the upstream /api/ tree
+- **auth**: open the sign-in modal on a clean login step
+
 ## v0.9.2 (2026-12-08)
 
 ### Fix
