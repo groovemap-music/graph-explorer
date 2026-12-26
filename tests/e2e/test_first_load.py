@@ -8,7 +8,10 @@ be icons: a subset that dropped the ligatures draws the icon's name as text inst
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -17,6 +20,26 @@ from playwright.sync_api import Page, expect
 # Generous against what the page needs; the full set was 12.8 MB, and the page without Plotly,
 # three.js and the 4 MB font is under 2 MB before compression.
 _FIRST_LOAD_BYTES = 3_000_000
+
+
+_ROOT = Path(os.environ.get("GROOVEMAP_E2E_ROOT") or Path(__file__).resolve().parents[2])
+
+
+def _shipped_size(url: str, served: int) -> int:
+    """Return the size of what a user downloads for `url`.
+
+    `just e2e` serves the page's own scripts wrapped in Istanbul's counters, which more than doubles
+    them (7.9 MB against 3 MB) and is not what ships. The pristine copy of a script is kept under
+    .build/e2e-original while it is instrumented, so the budget measures that. Every other response
+    (HTML, CSS, fonts, images) is served as shipped and is measured as served.
+    """
+    relative = Path("explore/static") / urlparse(url).path.lstrip("/")
+    if relative.suffix != ".js" or relative.parts[:3] != ("explore", "static", "js"):
+        return served
+    for candidate in (_ROOT / ".build/e2e-original" / relative, _ROOT / relative):
+        if candidate.is_file():
+            return candidate.stat().st_size
+    return served
 
 
 @pytest.mark.e2e
@@ -33,7 +56,8 @@ def test_the_first_load_is_light_and_loads_charts_when_one_is_drawn(page: Page, 
 
     urls = [url for url, _ in responses]
     assert not [url for url in urls if "plotly" in url or "three" in url], urls
-    assert sum(size for _, size in responses) < _FIRST_LOAD_BYTES
+    shipped = sum(_shipped_size(url, size) for url, size in responses)
+    assert shipped < _FIRST_LOAD_BYTES, f"the first load ships {shipped} bytes against a budget of {_FIRST_LOAD_BYTES}"
 
     # The icon is drawn from the subset font, not spelled out in the fallback face: the glyph is
     # square, the word is not.
