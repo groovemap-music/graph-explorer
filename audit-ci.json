@@ -1,5 +1,4 @@
 {
   "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/v7.1.0/docs/schema.json",
-  "high": true,
-  "allowlist": []
+  "high": true
 }

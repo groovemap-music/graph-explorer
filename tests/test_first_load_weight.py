@@ -133,6 +133,15 @@ def test_the_icon_font_is_the_subset_and_covers_every_icon_the_page_names() -> N
     assert not missing, f"icons the UI uses that the font subset lacks (run scripts/subset-icons.py): {missing}"
 
 
+def test_the_icon_subset_is_cut_from_the_pinned_package_version() -> None:
+    # The build pairs the package's outlined.css with the committed subset, so a material-symbols
+    # bump must re-run scripts/subset-icons.py or the page ships glyphs from the old release.
+    manifest = json.loads((FONTS / "subset.json").read_text(encoding="utf-8"))
+    package = json.loads((Path(service.__file__).parent / "package.json").read_text(encoding="utf-8"))
+    pinned = package["dependencies"]["material-symbols"]
+    assert manifest["source"]["version"] == pinned, f"material-symbols is {pinned}: run scripts/subset-icons.py"
+
+
 def test_the_web_build_ships_the_subset_not_the_package_font() -> None:
     build = (Path(service.__file__).parent.parent / "scripts" / "build-web-assets.sh").read_text(encoding="utf-8")
     assert "explore/fonts/material-symbols/material-symbols-outlined.woff2" in build

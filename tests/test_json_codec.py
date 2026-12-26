@@ -2,9 +2,10 @@
 
 orjson up to and including 3.13.0 (the latest release as of 2026-12-15) is affected by
 PYSEC-2026-4403..4406, and no fixed release exists. No first-party module needs a fast codec, so
-the direct dependency is gone and nothing replaces it: the app's own responses go through the
-standard library, and proxied catalog-api bodies are forwarded as the bytes received. Code that
-does come to need one must use meteorjson, Trail of Bits' fork with those defects fixed.
+the direct orjson dependency is gone: the app's own responses go through the standard library, and
+proxied catalog-api bodies are forwarded as the bytes received. The project declares meteorjson,
+Trail of Bits' fork with those defects fixed, at its first patched release, so the codec the
+runtime pulls in can never resolve below it; code that comes to need a fast codec must use it.
 
 ``groovemap-runtime`` renders structured logs with a fast codec. Its pin is at a
 ``python-libraries`` revision that uses meteorjson, so ``uv.lock`` holds no orjson at all and
@@ -46,6 +47,12 @@ def test_project_does_not_declare_orjson() -> None:
     names = {_requirement_name(spec) for group in groups for spec in group if isinstance(spec, str)}
 
     assert "orjson" not in names
+
+
+def test_project_holds_meteorjson_at_the_patched_release() -> None:
+    declared = {_requirement_name(spec): spec for spec in _toml("pyproject.toml")["project"]["dependencies"]}
+
+    assert declared["meteorjson"] == "meteorjson>=3.13.0,<4"
 
 
 def test_lock_holds_no_orjson() -> None:
