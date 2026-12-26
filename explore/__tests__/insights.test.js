@@ -128,7 +128,7 @@ describe('InsightsPanel', () => {
     });
 
     describe('load', () => {
-        it('should show empty state when no data is available', async () => {
+        it('should show the unavailable state when no insights call succeeds', async () => {
             window.apiClient = {
                 getInsightsTopArtists: vi.fn().mockResolvedValue(null),
                 getInsightsThisMonth: vi.fn().mockResolvedValue(null),
@@ -168,14 +168,14 @@ describe('InsightsPanel', () => {
         });
     });
 
-    describe('_showEmpty', () => {
+    describe('_showUnavailable', () => {
         it('should hide content and show placeholder', () => {
             const content = document.getElementById('insightsContent');
             const placeholder = document.getElementById('insightsPlaceholder');
             content.classList.remove('hidden');
             placeholder.classList.add('hidden');
 
-            window.insightsPanel._showEmpty();
+            window.insightsPanel._showUnavailable();
 
             expect(content.classList.contains('hidden')).toBe(true);
             expect(placeholder.classList.contains('hidden')).toBe(false);
@@ -527,6 +527,26 @@ describe('InsightsPanel', () => {
             await window.insightsPanel._checkForUpdates();
         });
 
+        it('loads the pane once the insights answer again after a failed load', async () => {
+            window.apiClient = {
+                getInsightsTopArtists: vi.fn().mockResolvedValue(null),
+                getInsightsThisMonth: vi.fn().mockResolvedValue(null),
+                getInsightsDataCompleteness: vi.fn().mockResolvedValue(null),
+                getInsightsStatus: vi.fn().mockResolvedValue(null),
+            };
+            await window.insightsPanel.load();
+            expect(document.getElementById('insightsPlaceholder').classList.contains('hidden')).toBe(false);
+
+            const loadSpy = vi.spyOn(window.insightsPanel, 'load').mockResolvedValue(undefined);
+            window.apiClient.getInsightsStatus.mockResolvedValue({
+                statuses: [{ insight_type: 'top_artists', last_computed: '2026-01-01', status: 'completed' }],
+            });
+            await window.insightsPanel._checkForUpdates();
+
+            expect(loadSpy).toHaveBeenCalledTimes(1);
+            loadSpy.mockRestore();
+        });
+
         it('should skip when status returns null', async () => {
             window.apiClient = {
                 getInsightsStatus: vi.fn().mockResolvedValue(null),
@@ -646,6 +666,41 @@ describe('InsightsPanel', () => {
             window.apiClient = { getInsightsLabelLongevity: vi.fn().mockResolvedValue(null) };
             await window.insightsPanel._loadLabelLongevity();
             expect(document.getElementById('insightsLabelLongevity').textContent).toBe('No label data available yet');
+        });
+    });
+
+    describe('openTile (the Ask pill\'s open_insight_tile, gm-graph-explorer-nufl)', () => {
+        beforeEach(() => {
+            for (const key of ['top_artists', 'label_longevity']) {
+                const tile = document.createElement('div');
+                tile.dataset.insightTile = key;
+                tile.scrollIntoView = vi.fn();
+                document.body.appendChild(tile);
+            }
+        });
+
+        it.each(['top_artists', 'top-artists', 'Top Artists', 'artists'])('opens the top artists tile for "%s"', (id) => {
+            expect(window.insightsPanel.openTile(id)).toBe('top_artists');
+            const tile = document.querySelector('[data-insight-tile="top_artists"]');
+            expect(tile.classList.contains('insights-tile-focused')).toBe(true);
+        });
+
+        it('moves the mark from one tile to the next', () => {
+            window.insightsPanel.openTile('top_artists');
+            window.insightsPanel.openTile('longest-running labels');
+            expect(document.querySelectorAll('.insights-tile-focused')).toHaveLength(1);
+            expect(document.querySelector('[data-insight-tile="label_longevity"]').classList.contains('insights-tile-focused')).toBe(true);
+        });
+
+        it('scrolls to the tile once the pane shows', async () => {
+            window.insightsPanel.openTile('label_longevity');
+            await new Promise((r) => setTimeout(r, 0));
+            expect(document.querySelector('[data-insight-tile="label_longevity"]').scrollIntoView).toHaveBeenCalled();
+        });
+
+        it('throws for a tile the pane does not have', () => {
+            expect(() => window.insightsPanel.openTile('weather')).toThrow('the Insights pane has no "weather" tile');
+            expect(document.querySelectorAll('.insights-tile-focused')).toHaveLength(0);
         });
     });
 });

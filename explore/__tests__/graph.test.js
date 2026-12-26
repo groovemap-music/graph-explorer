@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { loadScriptDirect } from './helpers.js';
 
 /**
@@ -70,7 +70,22 @@ function setupGraphDOM() {
 
     const placeholder = document.createElement('div');
     placeholder.id = 'graphPlaceholder';
+    const placeholderIcon = document.createElement('span');
+    placeholderIcon.id = 'graphPlaceholderIcon';
+    placeholderIcon.textContent = 'hub';
+    const placeholderText = document.createElement('p');
+    placeholderText.id = 'graphPlaceholderText';
+    placeholderText.textContent = 'Search for an artist, genre, label, or style to start exploring';
+    const examples = document.createElement('div');
+    examples.id = 'graphExamples';
+    placeholder.append(placeholderIcon, placeholderText, examples);
     document.body.appendChild(placeholder);
+
+    // As index.html ships it: hidden until a graph is drawn.
+    const legend = document.createElement('div');
+    legend.id = 'graphLegend';
+    legend.className = 'graph-legend hidden';
+    document.body.appendChild(legend);
 
     // Control buttons
     ['zoomInBtn', 'zoomOutBtn', 'zoomResetBtn', 'fullscreenBtn'].forEach(id => {
@@ -106,6 +121,7 @@ describe('GraphVisualization', () => {
         };
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
     });
 
@@ -335,6 +351,38 @@ describe('GraphVisualization', () => {
             expect(placeholder.classList.contains('hidden')).toBe(false);
         });
 
+        it('hides the legend: an empty graph has no nodes for it to key', () => {
+            const legend = document.getElementById('graphLegend');
+            legend.classList.remove('hidden');
+
+            graph.clear();
+
+            expect(legend.classList.contains('hidden')).toBe(true);
+        });
+
+        it('offers the examples with the invitation, and not under a message', () => {
+            const examples = document.getElementById('graphExamples');
+
+            graph.showMessage('No artist named "Radiohed".', 'search_off');
+            expect(examples.classList.contains('hidden')).toBe(true);
+            expect(document.getElementById('graphLegend').classList.contains('hidden')).toBe(true);
+
+            graph.clear();
+            expect(examples.classList.contains('hidden')).toBe(false);
+        });
+
+        it('puts the invitation back after a message', () => {
+            graph.showMessage('No artist named "Radiohed".', 'search_off');
+
+            graph.clear();
+
+            const placeholder = document.getElementById('graphPlaceholder');
+            expect(document.getElementById('graphPlaceholderText').textContent)
+                .toBe('Search for an artist, genre, label, or style to start exploring');
+            expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('hub');
+            expect(placeholder.classList.contains('graph-placeholder-message')).toBe(false);
+        });
+
         it('should clear expandedCategories', () => {
             graph.expandedCategories.add('test');
 
@@ -402,6 +450,8 @@ describe('GraphVisualization', () => {
             graph.restoreSnapshot([], { id: 'Test', type: 'artist' });
 
             expect(placeholder.classList.contains('hidden')).toBe(true);
+            // A drawn graph shows the legend the empty one hid.
+            expect(document.getElementById('graphLegend').classList.contains('hidden')).toBe(false);
         });
 
         it('should reset a stale beforeYear from a prior timeline scrub (regression migration-regression-cu2.38)', () => {
@@ -569,6 +619,31 @@ describe('GraphVisualization', () => {
 
             expect(node.fx).toBe(100);
             expect(node.fy).toBe(200);
+        });
+    });
+
+    describe('showMessage', () => {
+        it('empties the graph and says why in the placeholder slot', () => {
+            graph.nodes = [{ id: 'Radiohead' }];
+            const placeholder = document.getElementById('graphPlaceholder');
+            placeholder.classList.add('hidden');
+
+            graph.showMessage('GrooveMap cannot reach its catalog right now.', 'cloud_off');
+
+            expect(graph.nodes).toEqual([]);
+            expect(placeholder.classList.contains('hidden')).toBe(false);
+            expect(placeholder.classList.contains('graph-placeholder-message')).toBe(true);
+            expect(document.getElementById('graphPlaceholderText').textContent)
+                .toBe('GrooveMap cannot reach its catalog right now.');
+            expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('cloud_off');
+        });
+
+        it('is hidden again once a graph is drawn', () => {
+            graph.showMessage('No artist named "Radiohed".');
+
+            graph.setExploreData({ center: { id: 'Radiohead', name: 'Radiohead', type: 'artist' }, categories: [] });
+
+            expect(document.getElementById('graphPlaceholder').classList.contains('hidden')).toBe(true);
         });
     });
 
@@ -887,22 +962,134 @@ describe('GraphVisualization', () => {
         });
     });
 
+    // The container changes size without the window doing so: the details panel opens beside it
+    // (gm-graph-explorer-sp7q), the timeline slides in, the pane is shown again.
     describe('_onResize', () => {
-        it('should update SVG dimensions', () => {
-            graph._onResize();
-            // Should not throw even without a simulation
+        function sizeContainer(width, height) {
+            Object.defineProperty(graph.container, 'clientWidth', { configurable: true, value: width });
+            Object.defineProperty(graph.container, 'clientHeight', { configurable: true, value: height });
+        }
+
+        // An svg selection that remembers its width and height, which the chainable mock does not.
+        function fakeSvg(width, height) {
+            const attrs = { width, height };
+            const svg = {
+                attrs,
+                attr: vi.fn((name, value) => {
+                    if (value === undefined) return attrs[name];
+                    attrs[name] = value;
+                    return svg;
+                }),
+                node: () => ({}),
+            };
+            return svg;
+        }
+
+        function mockSimulation() {
+            return { force: vi.fn().mockReturnThis(), alpha: vi.fn().mockReturnThis(), restart: vi.fn() };
+        }
+
+        beforeEach(() => {
+            globalThis.d3.zoomTransform = vi.fn().mockReturnValue({ k: 1 });
         });
 
-        it('should restart simulation when running', () => {
-            const mockSim = {
-                force: vi.fn().mockReturnThis(),
-                alpha: vi.fn().mockReturnThis(),
-                restart: vi.fn(),
-            };
-            graph.simulation = mockSim;
+        it('should not throw without a simulation', () => {
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
             graph._onResize();
-            expect(mockSim.alpha).toHaveBeenCalledWith(0.3);
-            expect(mockSim.restart).toHaveBeenCalled();
+            expect(graph.svg.attrs).toEqual({ width: 800, height: 600 });
+        });
+
+        it('should size the drawing to the container and recentre the running simulation', () => {
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
+            const sim = mockSimulation();
+            graph.simulation = sim;
+            graph._onResize();
+            expect(graph.svg.attrs).toEqual({ width: 800, height: 600 });
+            expect(globalThis.d3.forceCenter).toHaveBeenCalledWith(400, 300);
+            expect(sim.alpha).toHaveBeenCalledWith(0.3);
+            expect(sim.restart).toHaveBeenCalled();
+        });
+
+        it('should move the layout, pinned centre included, by half the change', () => {
+            // The details panel opened: the graph went from 1150 to 800 px wide.
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
+            const center = { isCenter: true, x: 575, y: 300, fx: 575, fy: 300 };
+            const child = { x: 600, y: 320, fx: null, fy: null };
+            graph.nodes = [center, child];
+            graph._onResize();
+            expect(center).toMatchObject({ x: 400, y: 300, fx: 400, fy: 300 });
+            expect(child).toMatchObject({ x: 425, y: 320, fx: null, fy: null });
+        });
+
+        it('should move the layout in the zoom\'s units', () => {
+            globalThis.d3.zoomTransform = vi.fn().mockReturnValue({ k: 2 });
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(1150, 600);
+            const center = { isCenter: true, x: 575, y: 300, fx: 575, fy: 300 };
+            graph.nodes = [center];
+            graph._onResize();
+            expect(center.fx).toBe(575 - 87.5);
+        });
+
+        it('should keep the last real size while the graph is hidden (0 x 0)', () => {
+            sizeContainer(0, 0);
+            graph.svg = fakeSvg(800, 600);
+            const center = { isCenter: true, x: 400, y: 300, fx: 400, fy: 300 };
+            graph.nodes = [center];
+            const sim = mockSimulation();
+            graph.simulation = sim;
+            graph._onResize();
+            expect(graph.svg.attrs).toEqual({ width: 800, height: 600 });
+            expect(center.fx).toBe(400);
+            expect(sim.restart).not.toHaveBeenCalled();
+        });
+
+        it('should do nothing when the size has not changed', () => {
+            sizeContainer(800, 600);
+            graph.svg = fakeSvg(800, 600);
+            const sim = mockSimulation();
+            graph.simulation = sim;
+            graph._onResize();
+            expect(sim.restart).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('container resize observer', () => {
+        let observers;
+
+        beforeEach(() => {
+            observers = [];
+            globalThis.ResizeObserver = class {
+                constructor(callback) {
+                    this.callback = callback;
+                    this.observe = vi.fn();
+                    this.disconnect = vi.fn();
+                    observers.push(this);
+                }
+            };
+        });
+
+        afterEach(() => {
+            delete globalThis.ResizeObserver;
+        });
+
+        it('should follow the container, not only the window', () => {
+            const g = new GraphVisualization('graphContainer');
+            expect(observers).toHaveLength(1);
+            expect(observers[0].observe).toHaveBeenCalledWith(g.container);
+            const spy = vi.spyOn(g, '_onResize').mockImplementation(() => {});
+            observers[0].callback([]);
+            expect(spy).toHaveBeenCalled();
+            g.destroy();
+        });
+
+        it('should stop observing when destroyed', () => {
+            const g = new GraphVisualization('graphContainer');
+            g.destroy();
+            expect(observers[0].disconnect).toHaveBeenCalled();
         });
     });
 
@@ -1475,7 +1662,7 @@ describe('GraphVisualization', () => {
         });
     });
 
-    describe('snapshot / restore / clearAll / addEntity', () => {
+    describe('snapshot / restore', () => {
         it('snapshot returns a deep copy of nodes and links', () => {
             graph.nodes = [{ id: 'n1', name: 'Artist', type: 'artist' }];
             graph.links = [{ source: 'n1', target: 'n2' }];
@@ -1494,31 +1681,128 @@ describe('GraphVisualization', () => {
             expect(graph.nodes).toEqual([{ id: 'restored' }]);
             expect(graph.links).toEqual([{ source: 'a', target: 'b' }]);
         });
+    });
 
-        it('clearAll empties nodes and links', () => {
-            graph.nodes = [{ id: 'n1' }];
-            graph.links = [{ source: 'n1', target: 'n2' }];
-            graph.clearAll();
-            expect(graph.nodes).toEqual([]);
-            expect(graph.links).toEqual([]);
+    describe('addExploreRoot (an Ask answer that seeds several entities, gm-graph-explorer-wxdx)', () => {
+        const KRAFTWERK = {
+            center: { id: '1', name: 'Kraftwerk', type: 'artist' },
+            categories: [
+                { id: 'cat-releases', name: 'Releases', category: 'releases', count: 2 },
+                { id: 'cat-labels', name: 'Labels', category: 'labels', count: 1 },
+            ],
+        };
+        const KLING_KLANG = {
+            center: { id: '100', name: 'Kling Klang', type: 'label' },
+            categories: [
+                { id: 'cat-releases', name: 'Releases', category: 'releases', count: 2 },
+                { id: 'cat-artists', name: 'Artists', category: 'artists', count: 0 },
+            ],
+        };
+        const CHILDREN = {
+            'Kraftwerk/releases': [
+                { id: '10', name: 'Autobahn', type: 'release' },
+                { id: '11', name: 'Radio-Activity', type: 'release' },
+            ],
+            'Kraftwerk/labels': [{ id: '100', name: 'Kling Klang', type: 'label' }],
+            'Kling Klang/releases': [
+                { id: '10', name: 'Autobahn', type: 'release' },
+                { id: '12', name: 'Computer World', type: 'release' },
+            ],
+        };
+        const linked = (from, to) => graph.links.some((l) => (l.source.id ?? l.source) === from && (l.target.id ?? l.target) === to);
+
+        function centre(data) {
+            return new Promise((resolve) => {
+                graph.onExpandsComplete = () => {
+                    graph.onExpandsComplete = null;
+                    resolve();
+                };
+                graph.setExploreData(data);
+            });
+        }
+
+        beforeEach(() => {
+            window.apiClient.explore = vi.fn(async (name) => (name === 'Kling Klang' ? KLING_KLANG : { failed: true, status: 404 }));
+            window.apiClient.expand = vi.fn(async (name, _type, category) => {
+                const children = CHILDREN[`${name}/${category}`] ?? [];
+                return { children, total: children.length, limit: 30, has_more: false };
+            });
         });
 
-        it('addEntity appends node directly when _app is not set', () => {
-            graph._app = null;
-            graph.addEntity({ name: 'Kraftwerk', entity_type: 'artist' });
-            const added = graph.nodes.find(n => n.id === 'Kraftwerk');
-            expect(added).toBeDefined();
-            expect(added.type).toBe('artist');
+        it('draws the entity with its categories and releases, linked to what it shares with the centre', async () => {
+            await centre(KRAFTWERK);
+            expect(await graph.addExploreRoot('Kling Klang', 'label')).toBe(true);
+
+            expect(window.apiClient.explore).toHaveBeenCalledWith('Kling Klang', 'label');
+            // Kling Klang was already drawn as one of Kraftwerk's labels: it becomes a root there,
+            // not a second, unconnected Kling Klang.
+            expect(graph.nodes.filter((n) => n.nodeId === '100')).toHaveLength(1);
+            const root = graph.nodes.find((n) => n.id === 'child-label-100');
+            expect(root.isRoot).toBe(true);
+            expect(linked('cat-labels', 'child-label-100')).toBe(true);
+            // Its own categories, kept apart from the centre's Releases.
+            const releases = graph.nodes.find((n) => n.id === 'child-label-100/cat-releases');
+            expect(releases).toMatchObject({ isCategory: true, displayName: 'Releases', count: 2 });
+            expect(linked('child-label-100', 'child-label-100/cat-releases')).toBe(true);
+            expect(graph.nodes.find((n) => n.id === 'child-label-100/cat-artists')).toBeDefined();
+            expect(window.apiClient.expand).toHaveBeenCalledWith('Kling Klang', 'label', 'releases', 30, 0, null, '100');
+            // Autobahn is on both: one node, linked to both Releases categories.
+            expect(graph.nodes.filter((n) => n.id === 'child-release-10')).toHaveLength(1);
+            expect(linked('cat-releases', 'child-release-10')).toBe(true);
+            expect(linked('child-label-100/cat-releases', 'child-release-10')).toBe(true);
+            expect(linked('child-label-100/cat-releases', 'child-release-12')).toBe(true);
+            // Nothing is drawn bare: every node but the centre hangs off something.
+            const targets = new Set(graph.links.map((l) => l.target.id ?? l.target));
+            for (const n of graph.nodes) {
+                if (!n.isCenter) expect(targets.has(n.id), n.id).toBe(true);
+            }
+            expect(document.getElementById('graphPlaceholder').classList.contains('hidden')).toBe(true);
         });
 
-        it('addEntity delegates to _app._loadExplore when available', () => {
-            const loadExplore = vi.fn();
-            graph._app = { _loadExplore: loadExplore };
-            const prevNodeCount = graph.nodes.length;
-            graph.addEntity({ name: 'Kraftwerk', entity_type: 'artist' });
-            expect(loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
-            // Should not append a node directly
-            expect(graph.nodes.length).toBe(prevNodeCount);
+        it('adds a new root, linked to its categories, for an entity not drawn yet', async () => {
+            await centre({ ...KRAFTWERK, categories: [KRAFTWERK.categories[0]] });
+            expect(await graph.addExploreRoot('Kling Klang', 'label')).toBe(true);
+
+            const root = graph.nodes.find((n) => n.id === 'root-label-100');
+            expect(root).toMatchObject({ name: 'Kling Klang', type: 'label', isRoot: true, isCenter: false, nodeId: '100' });
+            expect(linked('root-label-100', 'root-label-100/cat-releases')).toBe(true);
+            expect(linked('root-label-100/cat-releases', 'child-release-10')).toBe(true);
+            expect(linked('cat-releases', 'child-release-10')).toBe(true);
+            // The centre stays the centre.
+            expect(graph.centerName).toBe('Kraftwerk');
+        });
+
+        it('adds nothing when the catalog has no such entity', async () => {
+            await centre(KRAFTWERK);
+            const before = graph.nodes.length;
+            expect(await graph.addExploreRoot('Nobody', 'artist')).toBe(false);
+            expect(graph.nodes).toHaveLength(before);
+        });
+
+        it('adds nothing to a graph a newer explore replaced while it loaded', async () => {
+            await centre(KRAFTWERK);
+            let answer;
+            window.apiClient.explore = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+            const adding = graph.addExploreRoot('Kling Klang', 'label');
+            graph.setExploreData({ center: { id: '2', name: 'Neu!', type: 'artist' }, categories: [] });
+            answer(KLING_KLANG);
+
+            expect(await adding).toBe(false);
+            expect(graph.nodes.map((n) => n.id)).toEqual(['center-2']);
+        });
+
+        it('keeps the root and its categories when the timeline filters the graph', async () => {
+            await centre(KRAFTWERK);
+            await graph.addExploreRoot('Kling Klang', 'label');
+            await new Promise((resolve) => {
+                graph.onExpandsComplete = resolve;
+                graph.setBeforeYear(1990);
+            });
+
+            expect(graph.nodes.find((n) => n.id === 'child-label-100')?.isRoot).toBe(true);
+            expect(linked('child-label-100', 'child-label-100/cat-releases')).toBe(true);
+            expect(window.apiClient.expand).toHaveBeenCalledWith('Kling Klang', 'label', 'releases', 30, 0, 1990, '100');
+            expect(linked('child-label-100/cat-releases', 'child-release-12')).toBe(true);
         });
     });
 
@@ -1547,6 +1831,67 @@ describe('GraphVisualization', () => {
 
             expect(window.apiClient.expand).toHaveBeenCalledWith('Radiohead', 'artist', 'releases', 30, 0, 1990, null);
             expect(graph.beforeYear).toBe(1990);
+        });
+    });
+
+    describe('highlightPath (the Ask pill\'s highlight_path, gm-graph-explorer-nufl)', () => {
+        beforeEach(() => {
+            graph.nodes = [
+                { id: 'center-1', name: 'Kraftwerk', type: 'artist', isCenter: true },
+                { id: 'cat-releases', name: 'Releases (2)', displayName: 'Releases', type: 'category', isCategory: true },
+                { id: 'r-9', name: 'Autobahn', type: 'release', nodeId: '9' },
+                { id: 'r-10', name: 'Ralf und Florian', type: 'release', nodeId: '10' },
+            ];
+            graph.links = [
+                { source: 'center-1', target: 'r-9' },
+                { source: 'center-1', target: 'cat-releases' },
+                { source: 'cat-releases', target: 'r-10' },
+            ];
+        });
+
+        it('highlights the named nodes, matching names without regard to case', () => {
+            expect(graph.highlightPath(['kraftwerk', 'AUTOBAHN', 'Nobody'])).toBe(2);
+            const lit = graph.nodes.filter((n) => graph._isHighlighted(n)).map((n) => n.id);
+            expect(lit).toEqual(['center-1', 'r-9']);
+        });
+
+        it('never highlights a category node', () => {
+            expect(graph.highlightPath(['Releases'])).toBe(0);
+        });
+
+        it('returns 0 and keeps nothing highlighted when no node matches', () => {
+            graph.highlightPath(['Kraftwerk']);
+            expect(graph.highlightPath(['Nobody'])).toBe(0);
+            expect(graph.nodes.some((n) => graph._isHighlighted(n))).toBe(false);
+        });
+
+        it('styles the drawn nodes and the links between highlighted nodes', () => {
+            const nodeSel = { classed: vi.fn() };
+            const linkSel = { classed: vi.fn() };
+            graph._nodeSelection = nodeSel;
+            graph._linkSelection = linkSel;
+            graph.highlightPath(['Kraftwerk', 'Autobahn']);
+
+            const [nodeClass, nodeOn] = nodeSel.classed.mock.calls[0];
+            expect(nodeClass).toBe('node-highlighted');
+            expect(graph.nodes.map(nodeOn)).toEqual([true, false, true, false]);
+            const [linkClass, linkOn] = linkSel.classed.mock.calls[0];
+            expect(linkClass).toBe('link-highlighted');
+            expect(graph.links.map(linkOn)).toEqual([true, false, false]);
+        });
+
+        it('is carried by snapshot and restore, so undo brings back what was highlighted', () => {
+            graph.highlightPath(['Autobahn']);
+            const snap = graph.snapshot();
+            graph.highlightPath(['Kraftwerk']);
+            graph.restore(snap);
+            expect(graph.nodes.filter((n) => graph._isHighlighted(n)).map((n) => n.id)).toEqual(['r-9']);
+        });
+
+        it('is dropped when a new graph is explored', () => {
+            graph.highlightPath(['Autobahn']);
+            graph.setExploreData({ center: { id: 2, name: 'Neu!', type: 'artist' }, categories: [] });
+            expect(graph._highlight.size).toBe(0);
         });
     });
 });

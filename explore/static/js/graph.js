@@ -3,6 +3,18 @@ class GraphVisualization {
         this.container = document.getElementById(containerId);
         this.svg = d3.select('#graphSvg');
         this.placeholder = document.getElementById('graphPlaceholder');
+        // The empty-state slot also says why a search drew nothing (showMessage); clear() puts the
+        // invitation back.
+        this._placeholderIcon = document.getElementById('graphPlaceholderIcon');
+        this._placeholderText = document.getElementById('graphPlaceholderText');
+        this._placeholderDefault = {
+            icon: this._placeholderIcon?.textContent ?? '',
+            text: this._placeholderText?.textContent ?? '',
+        };
+        // The invitation's example searches (app._runExample), and the legend, which describes
+        // nodes and so has nothing to describe on an empty graph (_setEmpty).
+        this._examples = document.getElementById('graphExamples');
+        this._legend = document.getElementById('graphLegend');
 
         this._state = new window.GraphSessionState();
         this._state.exposeOn(this);
@@ -18,6 +30,12 @@ class GraphVisualization {
         this.onAmbiguousLabel = null;
         this.onExpandsComplete = null;
 
+        // Names the Ask pill asked to highlight (lowercased), kept across re-renders of the same
+        // graph and dropped when a new one is explored. The drawn selections are kept to restyle.
+        this._highlight = new Set();
+        this._nodeSelection = null;
+        this._linkSelection = null;
+
         this._initSvg();
         this._initControls();
     }
@@ -28,7 +46,9 @@ class GraphVisualization {
 
         this.svg
             .attr('width', width)
-            .attr('height', height);
+            .attr('height', height)
+            .attr('role', 'group')
+            .attr('aria-label', 'Relationship graph. Tab to a node, arrow keys move between nodes, Enter opens details, Shift+Enter explores.');
 
         // Zoom behavior
         this.zoom = d3.zoom()
@@ -58,6 +78,13 @@ class GraphVisualization {
         // Handle resize — store reference for cleanup
         this._resizeHandler = () => this._onResize();
         window.addEventListener('resize', this._resizeHandler, { signal: this._events.signal });
+        // The container also changes size while the window does not: the details panel opens and
+        // closes beside it, the timeline slides in above it, and the pane is shown again. Follow it,
+        // so the drawing and the force layout's centre match what is on screen.
+        if (typeof window.ResizeObserver === 'function') {
+            this._resizeObserver = new window.ResizeObserver(() => this._onResize());
+            this._resizeObserver.observe(this.container);
+        }
     }
 
     _initControls() {
@@ -98,28 +125,18 @@ class GraphVisualization {
             const x = n.fx != null ? n.fx : n.x;
             const y = n.fy != null ? n.fy : n.y;
             if (x == null || y == null) return;
-            minX = Math.min(minX, x);
-            minY = Math.min(minY, y);
-            maxX = Math.max(maxX, x);
-            maxY = Math.max(maxY, y);
+            // The label's box counts too, so a wide label at the edge is not cut off.
+            const box = n.labelBox || { dx: -14, dy: -14, w: 28, h: 28 };
+            minX = Math.min(minX, x + box.dx);
+            minY = Math.min(minY, y + box.dy);
+            maxX = Math.max(maxX, x + box.dx + box.w);
+            maxY = Math.max(maxY, y + box.dy + box.h);
         });
 
         if (!isFinite(minX)) return;
 
-        const padding = 60;
-        const graphWidth = maxX - minX || 1;
-        const graphHeight = maxY - minY || 1;
-        const scale = Math.min(
-            (width - padding * 2) / graphWidth,
-            (height - padding * 2) / graphHeight,
-            1.5  // max zoom so small graphs don't get huge
-        );
-        const centerX = (minX + maxX) / 2;
-        const centerY = (minY + maxY) / 2;
-        const tx = width / 2 - centerX * scale;
-        const ty = height / 2 - centerY * scale;
-
-        const transform = d3.zoomIdentity.translate(tx, ty).scale(scale);
+        const fit = GraphLayout.fitTransform({ minX, minY, maxX, maxY }, width, height);
+        const transform = d3.zoomIdentity.translate(fit.x, fit.y).scale(fit.k);
         this.svg.transition().duration(500).call(this.zoom.transform, transform);
     }
 
@@ -133,7 +150,25 @@ class GraphVisualization {
     _onResize() {
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
+        // A hidden pane or view measures 0 x 0. Keep the last real size rather than pulling the
+        // layout's centre to the corner; it is measured again when the graph is shown.
+        if (width === 0 || height === 0) return;
+        const oldWidth = Number(this.svg.attr('width')) || 0;
+        const oldHeight = Number(this.svg.attr('height')) || 0;
+        if (oldWidth === width && oldHeight === height) return;
         this.svg.attr('width', width).attr('height', height);
+        // The centre node is pinned at the old centre, so the force centre alone cannot move the
+        // drawing. Move the whole layout by half the change instead, in the zoom's units, so it stays
+        // centred in what is left of the graph (as when the details panel opens beside it).
+        const k = d3.zoomTransform(this.svg.node()).k || 1;
+        const dx = (width - oldWidth) / 2 / k;
+        const dy = (height - oldHeight) / 2 / k;
+        (this.nodes || []).forEach(n => {
+            if (n.x != null) n.x += dx;
+            if (n.y != null) n.y += dy;
+            if (n.fx != null) n.fx += dx;
+            if (n.fy != null) n.fy += dy;
+        });
         if (this.simulation) {
             this.simulation.force('center', d3.forceCenter(width / 2, height / 2));
             this.simulation.alpha(0.3).restart();
@@ -142,7 +177,7 @@ class GraphVisualization {
 
     _getNodeRadius(node) {
         if (node.isCenter) return 28;
-        if (node.isCategory) return 22;
+        if (node.isCategory || node.isRoot) return 22;
         if (node.isLoadMore) return 11;
         return 14;
     }
@@ -161,7 +196,7 @@ class GraphVisualization {
             this.simulation = null;
         }
 
-        this.placeholder.classList.add('hidden');
+        this._setEmpty(false);
         this.nodes = [];
         this.links = [];
         this.expandedCategories.clear();
@@ -171,6 +206,7 @@ class GraphVisualization {
         // previous session — timeline.init() resets the UI label to 'All'
         // but does not itself clear graph state (migration-regression-cu2.38).
         this.beforeYear = null;
+        this._highlight = new Set();
 
         // Reset zoom to identity
         this.svg.call(this.zoom.transform, d3.zoomIdentity);
@@ -267,21 +303,7 @@ class GraphVisualization {
                 total,
             });
 
-            children.forEach(child => {
-                const childId = `child-${child.type}-${child.id}`;
-                if (this.nodes.find(n => n.id === childId)) return;
-
-                this.nodes.push({
-                    id: childId,
-                    name: GraphLabels.rowName(child),
-                    type: child.type,
-                    isCenter: false,
-                    isCategory: false,
-                    nodeId: String(child.id),
-                    unnamed: !GraphLabels.hasName(child.name),
-                });
-                this.links.push({ source: categoryId, target: childId });
-            });
+            children.forEach(child => this._addChild(categoryId, child));
 
             if (has_more) {
                 this._addLoadMoreNode(categoryId, total - children.length);
@@ -292,6 +314,30 @@ class GraphVisualization {
                 this._checkExpandsDone();
             }
         }
+    }
+
+    /**
+     * Draw a category's child, linked to the category. A child another category drew already (a
+     * release both seeded roots put out) is not drawn twice but linked to this category too, so
+     * the graph shows what the roots share.
+     */
+    _addChild(categoryId, child) {
+        const childId = `child-${child.type}-${child.id}`;
+        if (this.nodes.some(n => n.id === childId)) {
+            const endId = (e) => (typeof e === 'object' ? e.id : e);
+            if (this.links.some(l => endId(l.source) === categoryId && endId(l.target) === childId)) return;
+        } else {
+            this.nodes.push({
+                id: childId,
+                name: GraphLabels.rowName(child),
+                type: child.type,
+                isCenter: false,
+                isCategory: false,
+                nodeId: String(child.id),
+                unnamed: !GraphLabels.hasName(child.name),
+            });
+        }
+        this.links.push({ source: categoryId, target: childId });
     }
 
     _addLoadMoreNode(categoryId, remaining) {
@@ -343,21 +389,7 @@ class GraphVisualization {
             });
 
             // Append new child nodes
-            children.forEach(child => {
-                const childId = `child-${child.type}-${child.id}`;
-                if (this.nodes.find(n => n.id === childId)) return;
-
-                this.nodes.push({
-                    id: childId,
-                    name: GraphLabels.rowName(child),
-                    type: child.type,
-                    isCenter: false,
-                    isCategory: false,
-                    nodeId: String(child.id),
-                    unnamed: !GraphLabels.hasName(child.name),
-                });
-                this.links.push({ source: d.categoryId, target: childId });
-            });
+            children.forEach(child => this._addChild(d.categoryId, child));
 
             // Update category label to reflect loaded count
             const catNode = this.nodes.find(n => n.id === d.categoryId);
@@ -424,6 +456,10 @@ class GraphVisualization {
             this.simulation.stop();
         }
 
+        // The empty-state invitation belongs to an empty graph only. Whatever drew these nodes
+        // (an explore, an Ask answer, an undo), it must not sit on top of them.
+        this._setEmpty(this.nodes.length === 0);
+
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
 
@@ -434,17 +470,18 @@ class GraphVisualization {
         // (D3 mutates these objects, so use the existing arrays directly)
         this.simulation = d3.forceSimulation(this.nodes)
             .force('link', d3.forceLink(this.links).id(d => d.id).distance(d => {
-                if (d.source.isCenter || d.target.isCenter) return 120;
+                if (d.source.isCenter || d.target.isCenter || d.source.isRoot || d.target.isRoot) return 120;
                 if (d.source.isCategory || d.target.isCategory) return 80;
                 return 60;
             }))
             .force('charge', d3.forceManyBody().strength(d => {
                 if (d.isCenter) return -400;
-                if (d.isCategory) return -200;
+                if (d.isCategory || d.isRoot) return -200;
                 return -80;
             }))
             .force('center', d3.forceCenter(width / 2, height / 2))
-            .force('collision', d3.forceCollide().radius(d => this._getNodeRadius(d) + 5));
+            .force('collision', d3.forceCollide().radius(d => this._getNodeRadius(d) + 5))
+            .force('labels', GraphLayout.labelCollisionForce());
 
         // Links
         const link = this.g.append('g')
@@ -465,17 +502,23 @@ class GraphVisualization {
             .data(this.nodes)
             .join('g')
             .style('cursor', 'pointer')
+            .attr('class', 'graph-node')
+            .attr('role', 'button')
+            .attr('tabindex', (d, i) => i === 0 ? '0' : '-1')
+            .attr('aria-label', d => this._nodeAriaLabel(d))
             .call(d3.drag()
                 .on('start', (event, d) => this._dragStarted(event, d))
                 .on('drag', (event, d) => this._dragged(event, d))
                 .on('end', (event, d) => this._dragEnded(event, d)))
             .on('click', (event, d) => this._onNodeClicked(event, d))
-            .on('dblclick', (event, d) => this._onNodeDblClicked(event, d));
+            .on('dblclick', (event, d) => this._onNodeDblClicked(event, d))
+            .on('keydown', (event, d) => this._onNodeKeydown(event, d));
 
         // Node shapes
+        const self = this;
         node.each(function(d) {
             const el = d3.select(this);
-            const radius = d.isCenter ? 28 : d.isCategory ? 22 : 14;
+            const radius = d.isCenter ? 28 : (d.isCategory || d.isRoot) ? 22 : 14;
 
             if (d.isCategory) {
                 el.append('rect')
@@ -509,8 +552,8 @@ class GraphVisualization {
                         d.type === 'release' ? 'var(--node-release)' :
                         d.type === 'label' ? 'var(--node-label)' :
                         d.type === 'genre' || d.type === 'style' ? 'var(--node-genre)' : 'var(--text-muted)')
-                    .attr('stroke', d.isCenter ? 'var(--node-stroke)' : 'var(--node-stroke-soft)')
-                    .attr('stroke-width', d.isCenter ? 3 : 1);
+                    .attr('stroke', (d.isCenter || d.isRoot) ? 'var(--node-stroke)' : 'var(--node-stroke-soft)')
+                    .attr('stroke-width', d.isCenter ? 3 : d.isRoot ? 2 : 1);
 
                 // Comparison mode styling
                 if (d.compareStatus === 'only_a') {
@@ -544,6 +587,10 @@ class GraphVisualization {
             return `${label} [${d.type}]\n${hints.join(', ')}${suffix}`;
         });
 
+        this._nodeSelection = node;
+        this._linkSelection = link;
+        if (this._highlight.size) this._applyHighlight();
+
         // Labels
         node.append('text')
             .attr('class', 'node-label')
@@ -554,8 +601,33 @@ class GraphVisualization {
                 return name.length > 20 ? name.substring(0, 18) + '...' : name;
             })
             .style('font-size', d => d.isCenter ? '13px' : (d.isCategory || d.isLoadMore) ? '11px' : '10px')
-            .style('font-weight', d => d.isCenter ? '700' : '400')
+            .style('font-weight', d => (d.isCenter || d.isRoot) ? '700' : '400')
             .style('fill', d => d.isLoadMore ? 'var(--node-load-more-text)' : d.isCategory ? 'var(--node-category-ink)' : null);
+
+        // Size each box from its label's measured width, and record the label's footprint for the
+        // collision force and the fit. The browser measures; with no layout engine the helper
+        // estimates from the character count.
+        node.each(function(d) {
+            const el = d3.select(this);
+            const textEl = el.select('text.node-label');
+            const textNode = textEl.node && textEl.node();
+            const fontPx = d.isCenter ? 13 : (d.isCategory || d.isLoadMore) ? 11 : 10;
+            const measured = textNode && typeof textNode.getComputedTextLength === 'function'
+                ? textNode.getComputedTextLength() : undefined;
+            const tw = GraphLayout.textWidth(textNode ? textNode.textContent : '', fontPx, measured);
+            if (d.isCategory || d.isLoadMore) {
+                const w = GraphLayout.boxWidth(tw);
+                const h = d.isCategory ? 30.8 : 22;
+                el.select('rect').attr('x', -w / 2).attr('width', w);
+                d.labelBox = { dx: -w / 2, dy: -h / 2, w, h };
+            } else {
+                d.labelBox = { dx: -tw / 2, dy: self._getNodeRadius(d) + 4, w: tw, h: fontPx + 4 };
+            }
+            const r = self._getNodeRadius(d);
+            d.bodyBox = (d.isCategory || d.isLoadMore)
+                ? { dx: d.labelBox.dx, dy: d.labelBox.dy, w: d.labelBox.w, h: d.labelBox.h }
+                : { dx: -r, dy: -r, w: r * 2, h: r * 2 };
+        });
 
         // Simulation tick
         this.simulation.on('tick', () => {
@@ -610,6 +682,63 @@ class GraphVisualization {
         }
     }
 
+    // Accessible name: what the node is, then its label ("artist: Aphex Twin").
+    _nodeAriaLabel(d) {
+        const label = GraphLabels.nodeName(d);
+        if (d.isCategory) return `Category: ${label}, ${d.count || 0} items`;
+        if (d.isLoadMore) return `${label}, load more`;
+        return `${d.type || 'node'}: ${label}`;
+    }
+
+    // Keyboard parity with the mouse. Enter/Space open the details a click opens (or load more);
+    // Shift+Enter explores like a double-click. Tab order is roving: one node is tabbable and the
+    // arrow keys (plus Home/End) move between nodes, so a large graph is one tab stop.
+    _onNodeKeydown(event, d) {
+        const key = event.key;
+        if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+            event.preventDefault();
+            if (key === 'Enter' && event.shiftKey) this._onNodeDblClicked(event, d);
+            else this._onNodeClicked(event, d);
+            return;
+        }
+        const dirs = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+        let target = null;
+        if (dirs[key]) {
+            target = this._nearestNode(d, dirs[key]);
+        } else if (key === 'Home') {
+            target = this.nodes[0];
+        } else if (key === 'End') {
+            target = this.nodes[this.nodes.length - 1];
+        } else {
+            return;
+        }
+        event.preventDefault();
+        if (target) this._focusNode(target);
+    }
+
+    // The closest node whose direction from `from` lies within 60 degrees of `dir`.
+    _nearestNode(from, dir) {
+        let best = null;
+        let bestScore = Infinity;
+        for (const n of this.nodes) {
+            if (n === from) continue;
+            const dx = (n.x || 0) - (from.x || 0);
+            const dy = (n.y || 0) - (from.y || 0);
+            const dist = Math.hypot(dx, dy) || 1e-6;
+            if ((dx * dir[0] + dy * dir[1]) / dist < 0.5) continue;
+            if (dist < bestScore) { bestScore = dist; best = n; }
+        }
+        return best;
+    }
+
+    _focusNode(d) {
+        if (!this._nodeSelection) return;
+        this._nodeSelection.attr('tabindex', n => n === d ? '0' : '-1');
+        this._nodeSelection.filter(n => n === d).each(function() {
+            if (this.focus) this.focus();
+        });
+    }
+
     _onNodeDblClicked(event, d) {
         event.stopPropagation();
         event.preventDefault();
@@ -624,6 +753,9 @@ class GraphVisualization {
     clear() {
         this.nodes = [];
         this.links = [];
+        this._highlight = new Set();
+        this._nodeSelection = null;
+        this._linkSelection = null;
         this.expandedCategories.clear();
         this._categoryMeta.clear();
         this.g.selectAll('*').remove();
@@ -635,12 +767,45 @@ class GraphVisualization {
         // constructor, and subsequent setExploreData / restoreSnapshot calls
         // do not re-register it.  Removing it here would leave the graph
         // unresponsive to window resizes after a clear() + reload cycle.
-        this.placeholder.classList.remove('hidden');
+        this._setPlaceholder(this._placeholderDefault.icon, this._placeholderDefault.text, false);
+        this._setEmpty(true);
+    }
+
+    /**
+     * Empty the graph and say why in the placeholder slot, e.g. that no artist has the searched
+     * name or that the catalog cannot be reached. The next clear() restores the invitation.
+     * @param {string} text - The sentence to show
+     * @param {string} [icon] - A Material Symbols ligature for the slot's icon
+     */
+    showMessage(text, icon = 'search_off') {
+        this.clear();
+        this._setPlaceholder(icon, text, true);
+    }
+
+    _setPlaceholder(icon, text, isMessage) {
+        if (this._placeholderIcon) this._placeholderIcon.textContent = icon;
+        if (this._placeholderText) this._placeholderText.textContent = text;
+        this.placeholder.classList.toggle('graph-placeholder-message', isMessage);
+        // The examples belong to the invitation. Under "no artist named ..." or "cannot reach the
+        // catalog" they would read as the answer to the search that failed.
+        this._examples?.classList.toggle('hidden', isMessage);
+    }
+
+    /**
+     * An empty graph shows the invitation (or the message saying why it is empty) and no legend;
+     * a drawn one shows the legend and no invitation.
+     * @param {boolean} empty
+     */
+    _setEmpty(empty) {
+        this.placeholder.classList.toggle('hidden', !empty);
+        this._legend?.classList.toggle('hidden', empty);
     }
 
     destroy() {
         this._state.invalidate();
         this._events.abort();
+        this._resizeObserver?.disconnect();
+        this._resizeObserver = null;
         clearTimeout(this._renderTimeout);
         this._renderTimeout = null;
         if (this.simulation) {
@@ -657,13 +822,14 @@ class GraphVisualization {
     restoreSnapshot(snapshotNodes, center) {
         // New session: invalidate any in-flight expansions from a prior call.
         ++this._generation;
+        this._highlight = new Set();
 
         if (this.simulation) {
             this.simulation.stop();
             this.simulation = null;
         }
 
-        this.placeholder.classList.add('hidden');
+        this._setEmpty(false);
         this.nodes = [];
         this.links = [];
         this.expandedCategories.clear();
@@ -734,12 +900,12 @@ class GraphVisualization {
             return;
         }
 
-        // Clear child nodes and load-more nodes, keep center and category nodes
-        this.nodes = this.nodes.filter(n => n.isCenter || n.isCategory);
+        // Clear child nodes and load-more nodes, keep the center, seeded roots and category nodes
+        this.nodes = this.nodes.filter(n => n.isCenter || n.isRoot || n.isCategory);
         this.links = this.links.filter(l => {
             const srcId = typeof l.source === 'object' ? l.source.id : l.source;
             const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
-            // Keep links between center and category nodes
+            // Keep links between the nodes kept (center or root to category)
             const srcNode = this.nodes.find(n => n.id === srcId);
             const tgtNode = this.nodes.find(n => n.id === tgtId);
             return srcNode && tgtNode;
@@ -785,21 +951,7 @@ class GraphVisualization {
                 catNode.count = total;
             }
 
-            children.forEach(child => {
-                const childId = `child-${child.type}-${child.id}`;
-                if (this.nodes.find(n => n.id === childId)) return;
-
-                this.nodes.push({
-                    id: childId,
-                    name: GraphLabels.rowName(child),
-                    type: child.type,
-                    isCenter: false,
-                    isCategory: false,
-                    nodeId: String(child.id),
-                    unnamed: !GraphLabels.hasName(child.name),
-                });
-                this.links.push({ source: categoryId, target: childId });
-            });
+            children.forEach(child => this._addChild(categoryId, child));
 
             if (has_more) {
                 this._addLoadMoreNode(categoryId, total - children.length);
@@ -839,8 +991,8 @@ class GraphVisualization {
             return;
         }
 
-        // Clear child nodes, keep center and category nodes
-        this.nodes = this.nodes.filter(n => n.isCenter || n.isCategory);
+        // Clear child nodes, keep the center, seeded roots and category nodes
+        this.nodes = this.nodes.filter(n => n.isCenter || n.isRoot || n.isCategory);
         this.links = this.links.filter(l => {
             const srcId = typeof l.source === 'object' ? l.source.id : l.source;
             const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
@@ -987,6 +1139,7 @@ class GraphVisualization {
         return {
             nodes: JSON.parse(JSON.stringify(this.nodes || [])),
             links: JSON.parse(JSON.stringify(this.links || [])),
+            highlight: [...this._highlight],
         };
     }
 
@@ -1012,27 +1165,130 @@ class GraphVisualization {
     restore(snap) {
         this.nodes = snap.nodes || [];
         this.links = snap.links || [];
+        this._highlight = new Set(snap.highlight || []);
         if (this._render) this._render();
     }
 
-    clearAll() {
-        this.nodes = [];
-        this.links = [];
-        if (this._render) this._render();
+    /** The lowercased names a node answers to: what is drawn, its full name, and its catalog id. */
+    static _nodeKeys(node) {
+        const keys = [node.name, node.displayName, node.nodeId];
+        if (typeof GraphLabels !== 'undefined') keys.push(GraphLabels.nodeName(node));
+        return keys
+            .filter((k) => typeof k === 'string' || typeof k === 'number')
+            .map((k) => String(k).trim().toLowerCase());
+    }
+
+    _isHighlighted(node) {
+        if (!this._highlight.size || !node || node.isCategory || node.isLoadMore) return false;
+        return GraphVisualization._nodeKeys(node).some((k) => this._highlight.has(k));
     }
 
     /**
-     * Add a single entity node to the graph.
-     * If the app's explore loader is available it will perform a full explore load;
-     * otherwise the node is appended directly and the graph is re-rendered.
-     * @param {{ name: string, entity_type: string }} entity
+     * Highlight the nodes on the graph with these names, and the links between them (the Ask
+     * pill's highlight_path). Names not on the graph are ignored; if none is on it, nothing stays
+     * highlighted. Returns how many nodes were highlighted.
+     * @param {string[]} names
+     * @returns {number}
      */
-    addEntity(entity) {
-        if (this._app && this._app._loadExplore) {
-            this._app._loadExplore(entity.name, entity.entity_type);
-            return;
+    highlightPath(names) {
+        this._highlight = new Set(
+            (names || []).map((n) => String(n).trim().toLowerCase()).filter(Boolean),
+        );
+        const matched = (this.nodes || []).filter((n) => this._isHighlighted(n)).length;
+        if (!matched) this._highlight = new Set();
+        this._applyHighlight();
+        return matched;
+    }
+
+    _applyHighlight() {
+        if (!this._nodeSelection || !this._linkSelection) return;
+        const byId = new Map((this.nodes || []).map((n) => [n.id, n]));
+        const end = (e) => (e && typeof e === 'object' ? e : byId.get(e));
+        this._nodeSelection.classed('node-highlighted', (d) => this._isHighlighted(d));
+        this._linkSelection.classed(
+            'link-highlighted',
+            (l) => this._isHighlighted(end(l.source)) && this._isHighlighted(end(l.target)),
+        );
+    }
+
+    /**
+     * Draw another explored entity beside the centre: its node, its categories, and their first
+     * page of children, as setExploreData does for the centre. An entity already on the graph (a
+     * label the centre released on, say) becomes a root where it stands, so what it shares with
+     * the centre is drawn once and linked to both. The Ask pill's seed_graph adds every entity
+     * after the first this way (gm-graph-explorer-wxdx).
+     *
+     * Resolves true once the entity is drawn, false when the catalog has no such entity, the name
+     * is shared by several labels, or a newer explore replaced the graph meanwhile.
+     * @param {string} name
+     * @param {string} type - artist, genre, label or style
+     * @returns {Promise<boolean>}
+     */
+    async addExploreRoot(name, type) {
+        const gen = this._generation;
+        let data;
+        try {
+            data = await window.apiClient.explore(name, type);
+        } catch {
+            data = null;
         }
-        this.nodes = [...(this.nodes || []), { id: entity.name, name: entity.name, type: entity.entity_type }];
-        if (this._render) this._render();
+        if (gen !== this._generation) return false;
+        if (!data?.center || data.failed || data.ambiguous) {
+            console.warn('⚠️ Could not add to the graph', name, type, data?.ambiguous ? 'ambiguous' : data?.status);
+            return false;
+        }
+
+        const center = data.center;
+        const nodeId = String(center.id);
+        if (this.nodes.some(n => n.isCenter && n.type === center.type && n.id === `center-${center.id}`)) return true;
+        let root = this.nodes.find(n => n.nodeId === nodeId && n.type === center.type && !n.isCategory && !n.isLoadMore);
+        if (root?.isRoot) return true;
+        if (root) {
+            root.isRoot = true;
+        } else {
+            root = {
+                id: `root-${center.type}-${center.id}`,
+                name: GraphLabels.rowName(center),
+                type: center.type,
+                isCenter: false,
+                isCategory: false,
+                isRoot: true,
+                nodeId,
+                unnamed: !GraphLabels.hasName(center.name),
+            };
+            this.nodes.push(root);
+        }
+
+        const expandable = [];
+        for (const cat of data.categories || []) {
+            const catName = GraphLabels.rowName({ name: cat.name, type: cat.category });
+            // Category ids are only unique under one entity (every artist has a Releases), so a
+            // root's are prefixed with its own id.
+            const catNode = {
+                id: `${root.id}/${cat.id}`,
+                name: `${catName} (${cat.count})`,
+                displayName: catName,
+                type: 'category',
+                isCenter: false,
+                isCategory: true,
+                category: cat.category,
+                count: cat.count,
+                parentName: center.name,
+                parentType: center.type,
+            };
+            this.nodes.push(catNode);
+            this.links.push({ source: root.id, target: catNode.id });
+            if (cat.count > 0) expandable.push(catNode);
+        }
+
+        if (expandable.length === 0) {
+            this._render();
+            return true;
+        }
+        this._pendingExpands += expandable.length;
+        await Promise.allSettled(expandable.map(cat => this._expandCategory(
+            gen, cat.id, center.name, center.type, cat.category, center.id,
+        )));
+        return gen === this._generation;
     }
 }

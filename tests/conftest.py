@@ -32,7 +32,7 @@ _DEVICE_CONTEXT: dict[str, Any] = {}
 # and closing the context does not give it back. Measured against the WebKit that Playwright 1.62
 # bundles: the 64th context created in one launch is still created, but every navigation from it
 # times out while the server keeps answering. Chromium and Firefox show no such ceiling. The
-# matrix drives 160 E2E tests through one browser per project, so the `webkit`, `iphone` and
+# matrix drives 189 E2E tests through one browser per project, so the `webkit`, `iphone` and
 # `ipad` projects used to die at test 64 and stay dead for the rest of the session.
 #
 # The fix is to retire the browser process before its budget is spent. Half the ceiling leaves
@@ -96,42 +96,81 @@ def isolated_otel_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture(scope="session")
-def test_server() -> Generator[str]:
-    """Start the consumer-owned UI with an in-process mock Catalog API."""
-    # The browser projects run as concurrent sessions. Picking a free port here and letting the
-    # server bind it later would leave a window in which another session is handed the same port.
-    # The session binds and listens on the socket itself and the server inherits it, so the port is
-    # this session's from the moment it exists.
-    with socket.create_server(("127.0.0.1", 0)) as listener:
-        port = listener.getsockname()[1]
-        process = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "tests.explore_test_app", str(listener.fileno())],
-            pass_fds=(listener.fileno(),),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    server_url = f"http://127.0.0.1:{port}"
+_CATALOGS: dict[str, str] = {}
+
+
+def mock_catalog_url(app_url: str) -> str:
+    """The mock Catalog API behind the app at app_url, for test-only reads and resets the proxy refuses."""
+    return _CATALOGS[app_url]
+
+
+def _wait_healthy(url: str, process: subprocess.Popen[bytes], name: str) -> None:
+    """Wait for a server's /health to answer, or stop the process and say why it did not."""
     for _ in range(40):
         try:
-            if httpx.get(f"{server_url}/health", timeout=2.0).status_code == 200:
-                break
+            if httpx.get(f"{url}/health", timeout=2.0).status_code == 200:
+                return
         except httpx.ConnectError, httpx.TimeoutException:
             pass
         time.sleep(0.5)
-    else:
-        process.terminate()
-        stdout, stderr = process.communicate(timeout=5)
-        raise RuntimeError(f"Test server failed to start.\nStdout: {stdout.decode()}\nStderr: {stderr.decode()}")
+    process.terminate()
+    stdout, stderr = process.communicate(timeout=5)
+    raise RuntimeError(f"{name} failed to start.\nStdout: {stdout.decode()}\nStderr: {stderr.decode()}")
 
-    yield server_url
 
+def _stop(process: subprocess.Popen[bytes]) -> None:
     process.terminate()
     try:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait()
+
+
+@pytest.fixture(scope="session")
+def e2e_servers() -> Generator[tuple[str, str]]:
+    """Start the real consumer-owned app in front of an in-process mock Catalog API.
+
+    Every browser request goes to explore.explore:app, which serves the page and proxies /api/* to the
+    mock, so the E2E session exercises the real proxy, including the streamed Ask path. The mock is the
+    upstream only and serves no static files.
+    """
+    # The browser projects run as concurrent sessions. Picking a free port here and letting the
+    # server bind it later would leave a window in which another session is handed the same port.
+    # The session binds and listens on the sockets itself and the servers inherit them, so the ports
+    # are this session's from the moment they exist.
+    with socket.create_server(("127.0.0.1", 0)) as catalog, socket.create_server(("127.0.0.1", 0)) as app:
+        catalog_url = f"http://127.0.0.1:{catalog.getsockname()[1]}"
+        server_url = f"http://127.0.0.1:{app.getsockname()[1]}"
+        mock = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "tests.explore_test_app", str(catalog.fileno())],
+            pass_fds=(catalog.fileno(),),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        environment = {**os.environ, "API_BASE_URL": catalog_url, "HEALTH_PORT": "0"}
+        real = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "uvicorn", "explore.explore:app", "--fd", str(app.fileno()), "--log-level", "warning"],
+            pass_fds=(app.fileno(),),
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    try:
+        _wait_healthy(catalog_url, mock, "Mock Catalog API")
+        _wait_healthy(server_url, real, "Explore app")
+        _CATALOGS[server_url] = catalog_url
+        yield server_url, catalog_url
+    finally:
+        _CATALOGS.pop(server_url, None)
+        _stop(real)
+        _stop(mock)
+
+
+@pytest.fixture(scope="session")
+def test_server(e2e_servers: tuple[str, str]) -> str:
+    """The URL the browser loads: the real app, which proxies /api/* to the mock."""
+    return e2e_servers[0]
 
 
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)

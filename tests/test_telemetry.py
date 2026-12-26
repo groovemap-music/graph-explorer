@@ -112,7 +112,7 @@ def _isolated_app() -> FastAPI:
     never asked to double-instrument the shared `service.app` singleton other test modules
     reuse."""
     app = FastAPI(default_response_class=service.JSONResponse)
-    app.add_api_route("/api/{path:path}", service.proxy_api, methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+    app.add_api_route("/api/{path:path}", service.proxy_api, methods=service.PROXY_METHODS)
     app.mount("/", StaticFiles(directory=Path(service.__file__).parent / "static", html=True), name="static")
     return app
 
@@ -130,7 +130,8 @@ def _buffered_client(
     response.aread = AsyncMock()
     response.aclose = AsyncMock()
     client = AsyncMock(spec=httpx.AsyncClient)
-    client.build_request = MagicMock(return_value=MagicMock())
+    client.base_url = httpx.URL("http://catalog-api.invalid:8004")
+    client.build_request = MagicMock(side_effect=lambda method, url, **_: httpx.Request(method, client.base_url.join(url)))
     client.send = AsyncMock(return_value=response)
     return client, response
 

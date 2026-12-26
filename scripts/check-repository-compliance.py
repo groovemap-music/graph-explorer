@@ -187,6 +187,8 @@ assert re.search(r"(?m)^/scripts/verify-automation-pin\.py +@\S+", codeowners)
 
 assert "https://github.com/groovemap-music/python-libraries.git" in pyproject
 assert PYTHON_LIBRARIES_REVISION in pyproject
+# The image installs the runtime wheel this script builds, so it must build the locked revision.
+assert f'expected="{PYTHON_LIBRARIES_REVISION}"' in (ROOT / "scripts/prepare-runtime-wheel.sh").read_text()
 
 workflow_names = {path.name.casefold() for path in (ROOT / ".github/workflows").iterdir()}
 assert not any("renovate" in name or "claude" in name for name in workflow_names)
@@ -277,7 +279,7 @@ for revision in (
     assert revision in architecture
 
 configuration = (ROOT / "docs/configuration.md").read_text()
-for setting in ("API_BASE_URL", "CORS_ORIGINS", "LOG_LEVEL"):
+for setting in ("API_BASE_URL", "CORS_ORIGINS", "FORWARDED_ALLOW_IPS", "LOG_LEVEL"):
     assert setting in configuration
 for entry_point in ("explore.explore:main", "GET /health", "/api/{path:path}", "GET :8007/health"):
     assert entry_point in configuration

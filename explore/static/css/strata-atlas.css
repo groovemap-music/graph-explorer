@@ -438,3 +438,42 @@
         border-top: 1px solid var(--border-color);
     }
 }
+
+/* The plane labels (Credits, Styles, Masters, and their counts) are drawn beside their planes on
+   the stage. Under 640 px they would sit over the genre labels, so the renderer moves them into this
+   dock in the toolbar, where they wrap with it. Wider, the dock stays empty and takes no room. */
+.atlas-plane-dock {
+    display: none;
+}
+
+@media (max-width: 639.98px) {
+    .atlas-plane-dock {
+        display: flex;
+        flex-wrap: wrap;
+        flex: 1 1 100%;
+        align-items: baseline;
+        gap: 4px 14px;
+        min-width: 0;
+    }
+
+    .atlas-plane-dock[hidden] {
+        display: none;
+    }
+
+    .atlas-plane-dock .strata-plane-label {
+        position: static;
+        transform: none;
+        white-space: normal;
+        will-change: auto;
+    }
+
+    /* A cue that must not be cut at the edge of the card: it wraps instead. */
+    .atlas-time {
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+
+    .atlas-provisional-badge {
+        white-space: nowrap;
+    }
+}

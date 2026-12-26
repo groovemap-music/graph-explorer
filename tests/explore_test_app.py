@@ -1,5 +1,6 @@
 """Test application factory for graph-explorer E2E tests."""
 
+import asyncio
 import copy
 import json
 import socket
@@ -12,7 +13,7 @@ from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Header, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 
@@ -375,8 +376,8 @@ def taste_projection_response() -> dict[str, Any]:
     return body
 
 
-def create_test_app() -> FastAPI:
-    """Create a test instance of the Explore FastAPI app."""
+def create_test_app(*, serve_static: bool = True) -> FastAPI:
+    """Create the mock Catalog API, with the built page mounted at / unless the real app serves it."""
     app = FastAPI(
         title="GrooveMap Graph Explorer Test",
         version="0.1.0",
@@ -655,12 +656,12 @@ def create_test_app() -> FastAPI:
         )
         return JSONResponse(content={"accepted": True}, status_code=202)
 
-    @app.get("/api/activity/events")
+    @app.get("/_test/activity-events")
     async def activity_events_recorded() -> JSONResponse:
-        """Return what the page has recorded so far (test affordance)."""
+        """Return what the page has recorded so far (test affordance, outside /api so the real proxy never forwards it)."""
         return JSONResponse(content={"events": list(recorded_events)})
 
-    @app.delete("/api/activity/events")
+    @app.delete("/_test/activity-events")
     async def activity_events_reset() -> JSONResponse:
         """Drop the recorded log so one test does not read another's events."""
         recorded_events.clear()
@@ -763,8 +764,12 @@ def create_test_app() -> FastAPI:
     # ------------------------------------------------------------------ #
 
     @app.get("/api/nlq/status")
-    async def nlq_status() -> JSONResponse:
-        return JSONResponse(content={"enabled": True})
+    async def nlq_status(request: Request) -> JSONResponse:
+        # Echoes what the real proxy forwarded, so an E2E test can prove a browser request passed through it.
+        return JSONResponse(
+            content={"enabled": True},
+            headers={"x-mock-forwarded-for": request.headers.get("x-forwarded-for", "")},
+        )
 
     @app.get("/api/nlq/suggestions")
     async def nlq_suggestions() -> JSONResponse:
@@ -782,8 +787,29 @@ def create_test_app() -> FastAPI:
         ]
         if "biggest labels" in query.lower():
             actions.insert(0, {"type": "switch_pane", "pane": "insights"})
+        if "every action" in query.lower():
+            # The seven actions the 2026-12-14 ship-readiness judge sent (gm-graph-explorer-nufl).
+            actions = [
+                {"type": "set_trend_range", "from": "1980", "to": "1990"},
+                {"type": "filter_graph", "by": "year", "value": "1990"},
+                {"type": "find_path", "from": "Kraftwerk", "to": "Daft Punk", "from_type": "artist", "to_type": "artist"},
+                {"type": "show_credits", "name": "Kraftwerk", "entity_type": "artist"},
+                {"type": "highlight_path", "nodes": ["Radiohead"]},
+                {"type": "open_insight_tile", "tile_id": "top-artists"},
+                {"type": "suggest_followups", "queries": ["Who produced Autobahn?"]},
+            ]
         payload = json.dumps({"actions": actions})
         result = json.dumps({"summary": "Mock graph answer", "entities": [], "actions": actions})
+        if "slow stream" in query.lower():
+            # Three events with a gap between them: the proxy has to forward each as it arrives.
+            async def slow_events() -> AsyncGenerator[str]:
+                yield f"event: actions\ndata: {payload}\n\n"
+                await asyncio.sleep(0.4)
+                yield "event: progress\ndata: {}\n\n"
+                await asyncio.sleep(0.4)
+                yield f"event: result\ndata: {result}\n\n"
+
+            return StreamingResponse(slow_events(), media_type="text/event-stream")
         body = f"event: actions\ndata: {payload}\n\nevent: result\ndata: {result}\n\n"
         return Response(content=body, media_type="text/event-stream")
 
@@ -1042,18 +1068,38 @@ def create_test_app() -> FastAPI:
             }
         )
 
-    # Serve static files from explore module (html=True serves index.html at root)
-    static_dir = Path(__file__).parent.parent / "explore" / "static"
-    app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
+    if serve_static:
+        # The demo serves the page itself. The E2E session does not: there explore.explore:app serves it
+        # and proxies /api/* to this mock, so every browser request passes through the real proxy.
+        static_dir = Path(__file__).parent.parent / "explore" / "static"
+        app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
 
     return app
 
 
+def create_catalog_app() -> FastAPI:
+    """The mock Catalog API alone: the upstream the real app proxies to in the E2E session."""
+    return create_test_app(serve_static=False)
+
+
 def serve(listener_fd: int) -> None:
-    """Serve the test app on a listening socket the E2E session bound and passed down."""
-    config = uvicorn.Config(create_test_app, factory=True, log_level="warning", access_log=False)
+    """Serve the mock Catalog API on a listening socket the E2E session bound and passed down."""
+    config = uvicorn.Config(create_catalog_app, factory=True, log_level="warning", access_log=False)
     uvicorn.Server(config).run(sockets=[socket.socket(fileno=listener_fd)])
 
 
+DEMO_HOST = "127.0.0.1"
+DEFAULT_DEMO_PORT = 8006
+
+
+def demo(port: int = DEFAULT_DEMO_PORT) -> None:
+    """Serve the mock catalog and the built page on loopback so a visitor can try the app without catalog-api."""
+    print(f"GrooveMap Graph Explorer demo (mock catalog data): http://{DEMO_HOST}:{port}", flush=True)
+    uvicorn.run(create_test_app, factory=True, host=DEMO_HOST, port=port, log_level="warning", access_log=False)
+
+
 if __name__ == "__main__":
-    serve(int(sys.argv[1]))
+    if sys.argv[1:2] == ["--demo"]:
+        demo(int(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_DEMO_PORT)
+    else:
+        serve(int(sys.argv[1]))

@@ -5,6 +5,24 @@ search control, enter at least three characters for suggestions, and submit a re
 graph. Select nodes to inspect details and expand relationships; the graph controls zoom, reset,
 full-screen view, timeline filtering, year comparison, and shareable snapshots.
 
+Before anything is searched, the graph offers examples under its invitation: **Kraftwerk** (an
+artist, so the **Strata** view is one click further), **Electronic** (a genre) and **Warp
+Records** (a label) each run that search, and **Open the Genre Atlas** opens the Genres pane. The
+node legend appears once a graph is drawn. The examples cost the first load nothing: each asks the
+catalog only when it is chosen.
+
+Once a graph is drawn, one line under the **Graph / Strata / Table** toggle says what a node does.
+With a mouse it reads "Click a node for details, double-click to expand it." On a touch screen, where
+a double-tap is left to the browser's page zoom, it reads "Tap a node for details, then choose
+Explore in the details to expand it." Dismiss it with its close button and it stays away on this
+browser (it is remembered in local storage). Screen readers hear it once, politely, when it first
+appears. From the keyboard, Enter opens a node's details and Shift+Enter expands it.
+
+A search that draws nothing says why, where the graph would be: "No artist named …" when the
+catalog has no entity of that type and name, or "GrooveMap cannot reach its catalog right now"
+when the catalog (or the proxy in front of it) does not answer. The suggestion list likewise says
+when nothing matches, or when suggestions are unavailable; Enter still runs the full search.
+
 The always-visible navigation provides these public workflows:
 
 - **Explore** renders the interactive relationship graph and timeline. For an artist it also opens
@@ -21,13 +39,34 @@ The always-visible navigation provides these public workflows:
 - **Will it fit?** scores one candidate release against your own collection. It is reachable
   signed out, where it asks you to log in rather than disappearing from the navigation.
 - The floating **Ask** control streams natural-language answers and applies only allowlisted,
-  schema-validated browser actions. Unsupported actions remain visible as failures.
+  schema-validated browser actions. Unsupported actions remain visible as failures; see
+  [What Ask can do on the page](#what-ask-can-do-on-the-page).
 
 After login, the personal navigation exposes **Collection**, **Wantlist**, **Discover**, and the
 contextual **Missing** analysis. Connect Discogs and start a collection sync from the account menu.
 Account Settings owns password changes, two-factor authentication, application-token management,
 and the **Privacy**, **Export Your Data**, and **Delete Account** cards. Authentication, OAuth,
 sync, snapshots, and catalog data are all performed by `catalog-api` through the same-origin proxy.
+
+## What Ask can do on the page
+
+Besides answering, Ask may change what the page shows. Under each answer it lists every action
+it took with a ✓, in plain words such as "Opened Insights" or "Added 2 to the graph", and every action it could not take with a ✗ and the reason. Nothing is ticked
+that did not happen, and **Undo** puts back the pane, graph, highlight, timeline year and Trends
+range as they were before the answer.
+
+| Action | What it does |
+|---|---|
+| `switch_pane` | Opens Explore, Trends, Insights, Genres or Credits. |
+| `focus_node` | Centres Explore on an artist, label, genre or style. Explore has no release view, so a release fails. |
+| `seed_graph` | Explores the entities it names. On an empty graph, or when it replaces the graph, the first is centred as a search would centre it; the others, and all of them when added to a graph already drawn, appear beside the centre with their own releases and links, joined to what they share with it. Releases cannot be explored, so a seed of releases only fails. |
+| `filter_graph` | Moves the timeline to a year, so the graph shows what existed up to it. The graph has no genre, label or media filter, and a range of years cannot be shown, so those fail with that reason. |
+| `find_path` | Opens **Find Path** with both ends filled in and runs the search. It connects artists, genres, labels and styles, so a release end fails. |
+| `show_credits` | Opens **Credits** on a person. Credits are listed for people, so a label, genre, style or release fails. |
+| `highlight_path` | Outlines the named nodes already on the graph, and the links between them. It fails when none of them is on the graph. |
+| `open_insight_tile` | Opens **Insights** and scrolls to a tile: `top_artists`, `genre_trends`, `label_longevity`, `this_month`, `data_completeness` or `genre_atlas`. Any other tile fails. |
+| `set_trend_range` | Sets the years the **Trends** chart shows, now and for the next chart drawn. |
+| `suggest_followups` | Shows up to three follow-up questions under the answer; choosing one asks it. |
 
 ## Looking a record up by what is printed on it
 

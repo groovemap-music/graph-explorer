@@ -11,10 +11,15 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
+# The documented production origin (deployment's configuration docs); `PUBLIC_URL` overrides it.
+DEFAULT_PUBLIC_URL = "https://groovemap.music"
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimeConfig:
     api_base_url: str
     cors_origins: tuple[str, ...] | None
+    public_url: str = DEFAULT_PUBLIC_URL
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str] | None = None) -> RuntimeConfig:
@@ -24,4 +29,5 @@ class RuntimeConfig:
         return cls(
             api_base_url=values.get("API_BASE_URL", "http://api:8004"),
             cors_origins=origins or None,
+            public_url=(values.get("PUBLIC_URL", "").strip().rstrip("/") or DEFAULT_PUBLIC_URL),
         )

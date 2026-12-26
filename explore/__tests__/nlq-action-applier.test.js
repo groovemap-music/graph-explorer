@@ -210,3 +210,50 @@ describe('NlqActionApplier — sanitizer coverage', () => {
         expect(result.applied).toBe(0);
     });
 });
+
+describe('NlqActionApplier — failures are named (gm-graph-explorer-nufl)', () => {
+    it('reports a throwing handler as failed with its message, not as applied', () => {
+        const handlers = mockHandlers();
+        handlers.filterGraph.mockImplementation(() => { throw new Error('the graph can be filtered by year only, not by genre'); });
+        const applier = new NlqActionApplier({ handlers, snapshotter: mockSnapshotter() });
+        const result = applier.apply([{ type: 'filter_graph', by: 'genre', value: 'Techno' }]);
+        expect(result.appliedTypes).toEqual([]);
+        expect(result.failed).toEqual([{ type: 'filter_graph', reason: 'the graph can be filtered by year only, not by genre' }]);
+    });
+
+    it('names unknown, invalid and unhandled actions too', () => {
+        const handlers = mockHandlers();
+        delete handlers.openInsightTile;
+        const applier = new NlqActionApplier({ handlers, snapshotter: mockSnapshotter() });
+        const result = applier.apply([
+            { type: 'teleport' },
+            { type: 'switch_pane', pane: 'nowhere' },
+            { type: 'open_insight_tile', tile_id: 'top_artists' },
+        ]);
+        expect(result.skipped).toBe(3);
+        expect(result.failed).toEqual([
+            { type: 'switch_pane', reason: 'its arguments were invalid' },
+            { type: 'open_insight_tile', reason: 'not supported on this page' },
+            { type: 'teleport', reason: 'not an action this page knows' },
+        ]);
+    });
+
+    it.each([
+        ['filter_graph with an unknown dimension', { type: 'filter_graph', by: 'colour', value: 'red' }],
+        ['filter_graph with no value', { type: 'filter_graph', by: 'year' }],
+        ['find_path with a missing end', { type: 'find_path', from: 'Kraftwerk', from_type: 'artist', to_type: 'artist' }],
+        ['find_path with an unknown type', { type: 'find_path', from: 'A', to: 'B', from_type: 'person', to_type: 'artist' }],
+        ['show_credits with no name', { type: 'show_credits', entity_type: 'artist' }],
+        ['highlight_path with no nodes', { type: 'highlight_path', nodes: [] }],
+        ['open_insight_tile with no tile', { type: 'open_insight_tile', tile_id: ' ' }],
+        ['set_trend_range with a missing end', { type: 'set_trend_range', from: '1980' }],
+        ['suggest_followups with no queries', { type: 'suggest_followups', queries: ['', 3] }],
+    ])('rejects %s before any handler runs', (_label, action) => {
+        const handlers = mockHandlers();
+        const applier = new NlqActionApplier({ handlers, snapshotter: mockSnapshotter() });
+        const result = applier.apply([action]);
+        expect(result.applied).toBe(0);
+        expect(result.failed).toEqual([{ type: action.type, reason: 'its arguments were invalid' }]);
+        for (const handler of Object.values(handlers)) expect(handler).not.toHaveBeenCalled();
+    });
+});

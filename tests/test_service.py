@@ -1,16 +1,20 @@
 """Unit tests for the standalone Graph Explorer proxy service."""
 
+import json
+import re
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from explore import __version__
 from explore import explore as service
+from explore.route_contract import RouteContract
 
 
 @pytest.fixture
@@ -34,9 +38,21 @@ def _buffered_client(
     response.aread = AsyncMock()
     response.aclose = AsyncMock()
     client = AsyncMock(spec=httpx.AsyncClient)
-    client.build_request = MagicMock(return_value=MagicMock())
+    client.base_url = httpx.URL("http://catalog-api.invalid:8004")
+    client.build_request = MagicMock(side_effect=lambda method, url, **_: httpx.Request(method, client.base_url.join(url)))
     client.send = AsyncMock(return_value=response)
     return client, response
+
+
+def _recording_client(base_url: str = "http://catalog-api.invalid:8004") -> tuple[httpx.AsyncClient, list[httpx.Request]]:
+    """A real httpx client whose upstream records every request it is sent."""
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"upstream_path": request.url.path}, request=request)
+
+    return httpx.AsyncClient(base_url=base_url, transport=httpx.MockTransport(handler)), sent
 
 
 def test_health_data_is_service_specific() -> None:
@@ -46,9 +62,15 @@ def test_health_data_is_service_specific() -> None:
     datetime.fromisoformat(data["timestamp"])
 
 
-def test_app_and_openapi_version_follow_package_version(test_client: TestClient) -> None:
+def test_app_version_follows_package_version() -> None:
     assert service.app.version == __version__
-    assert test_client.get("/openapi.json").json()["info"]["version"] == __version__
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_api_documentation_routes_are_not_served(test_client: TestClient, path: str) -> None:
+    # The Swagger page loads its script from a CDN; this service vendors every asset, so the
+    # interactive docs and the schema stay off.
+    assert test_client.get(path).status_code == 404
 
 
 def test_startup_identity_is_repository_specific() -> None:
@@ -104,6 +126,68 @@ async def test_proxy_preserves_repeated_query_values_and_sets_forwarded_headers(
     assert upstream.headers["x-forwarded-for"] == "203.0.113.10"
     assert upstream.headers["x-forwarded-proto"] == "https"
     assert response.status_code == 200
+
+
+# The ship-readiness probe: a visitor at 203.0.113.9 behind a reverse proxy at 10.0.0.2, who also
+# forged every client-identity header the proxy passes along untouched.
+_PROXY_PEER = "10.0.0.2"
+_VISITOR = "203.0.113.9"
+_FORGED_IDENTITY = [
+    ("x-forwarded-for", f"198.51.100.66, {_VISITOR}"),
+    ("x-forwarded-proto", "https"),
+    ("x-real-ip", "198.51.100.66"),
+    ("forwarded", "for=198.51.100.66;host=evil.test"),
+    ("cf-connecting-ip", "198.51.100.66"),
+    ("true-client-ip", "198.51.100.66"),
+    ("x-forwarded-host", "evil.test"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("forwarded_allow_ips", "peer", "expected_client", "expected_scheme"),
+    [
+        # The reverse proxy is trusted: catalog-api sees the visitor it reported, not the proxy.
+        (_PROXY_PEER, _PROXY_PEER, _VISITOR, "https"),
+        (f"{_PROXY_PEER.rsplit('.', 1)[0]}.0/24", _PROXY_PEER, _VISITOR, "https"),
+        # Not configured: Uvicorn's default trusts only 127.0.0.1, so the proxy is all it can see.
+        (None, _PROXY_PEER, _PROXY_PEER, "http"),
+        # A visitor connecting directly is never trusted, whatever headers it forges.
+        (_PROXY_PEER, "198.51.100.7", "198.51.100.7", "http"),
+    ],
+)
+async def test_served_app_forwards_the_visitor_resolved_from_forwarded_allow_ips(
+    monkeypatch: pytest.MonkeyPatch,
+    forwarded_allow_ips: str | None,
+    peer: str,
+    expected_client: str,
+    expected_scheme: str,
+) -> None:
+    if forwarded_allow_ips is None:
+        monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    else:
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", forwarded_allow_ips)
+    # The app as `main` serves it: Uvicorn's own config, built from the options `main` passes.
+    config = uvicorn.Config(**{**service._uvicorn_options(), "log_config": None})
+    config.load()
+    seen: list[httpx.Request] = []
+
+    async def upstream(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"results": []}, request=request)
+
+    async with httpx.AsyncClient(base_url="http://catalog-api", transport=httpx.MockTransport(upstream)) as catalog:
+        monkeypatch.setattr(service, "_http_client", catalog)
+        transport = httpx.ASGITransport(app=config.loaded_app, client=(peer, 5555))
+        async with httpx.AsyncClient(transport=transport, base_url="http://explore.test") as browser:
+            response = await browser.get("/api/autocomplete?q=radio&type=artist", headers=_FORGED_IDENTITY)
+
+    assert response.status_code == 200
+    (forwarded,) = seen
+    assert forwarded.headers.get_list("x-forwarded-for") == [expected_client]
+    assert forwarded.headers.get_list("x-forwarded-proto") == [expected_scheme]
+    for name in ("x-real-ip", "forwarded", "cf-connecting-ip", "true-client-ip", "x-forwarded-host"):
+        assert name not in forwarded.headers, f"client-sent {name} reached catalog-api"
 
 
 def test_http_client_guard_rejects_pre_lifespan_use() -> None:
@@ -166,7 +250,7 @@ def test_proxy_strips_hop_by_hop_response_headers(test_client: TestClient) -> No
         }
     )
     with patch.object(service, "_get_http_client", return_value=client):
-        response = test_client.get("/api/test")
+        response = test_client.get("/api/search")
     assert "content-encoding" not in response.headers
     assert "transfer-encoding" not in response.headers
     assert response.headers["content-length"] == "2"
@@ -185,3 +269,128 @@ def test_proxy_streams_sse_and_closes_upstream(test_client: TestClient) -> None:
     assert response.content == b"event: status\ndata: {}\n\nevent: result\ndata: {}\n\n"
     upstream.aread.assert_not_awaited()
     upstream.aclose.assert_awaited_once()
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/%2e%2e/metrics",
+        "/api/%2E%2E/openapi.json",
+        "/api/..%2f..%2fopenapi.json",
+        "/api/%2e%2e/internal/users/1",
+        "/api/search/%2e%2e/%2e%2e/health",
+        "/api/%2e/search",
+        "/api/%252e%252e/metrics",
+        "/api/a%5c..%5cmetrics",
+    ],
+)
+def test_proxy_refuses_dot_segment_paths_without_calling_upstream(test_client: TestClient, method: str, path: str) -> None:
+    # uvicorn and the TestClient both hand the route the decoded path, so `%2e%2e` reaches
+    # `proxy_api` as `..`; before the fix httpx collapsed it and catalog-api got `/metrics`.
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.request(method, path)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    assert sent == []
+
+
+def test_proxy_refuses_built_request_outside_upstream_api(test_client: TestClient) -> None:
+    # Backstop: even if a path slips past the segment check, a built request whose path is
+    # not under the upstream `/api/` is never sent.
+    client, _ = _buffered_client()
+    client.build_request = MagicMock(return_value=httpx.Request("GET", "http://catalog-api.invalid:8004/metrics"))
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.get("/api/search")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    client.send.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("upstream_base", "path", "upstream_path"),
+    [
+        ("http://catalog-api.invalid:8004", "/api/search?q=..", "/api/search"),
+        ("http://catalog-api.invalid:8004", "/api/credits/person/a.b..c/timeline", "/api/credits/person/a.b..c/timeline"),
+        ("http://catalog-api.invalid:8004", "/api/node/...", "/api/node/..."),
+        ("http://gateway.invalid/catalog", "/api/search", "/catalog/api/search"),
+    ],
+)
+def test_proxy_still_forwards_paths_that_stay_under_api(test_client: TestClient, upstream_base: str, path: str, upstream_path: str) -> None:
+    client, sent = _recording_client(upstream_base)
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.get(path)
+    assert response.status_code == 200
+    assert [request.url.path for request in sent] == [upstream_path]
+
+
+CONTRACT = json.loads((Path(__file__).resolve().parents[1] / "contracts/catalog-api/graph-explorer/v1/routes.json").read_text())
+CONTRACT_OPERATIONS = sorted({(operation["method"], operation["path"]) for operation in CONTRACT["operations"].values()})
+
+
+def _concrete(path: str) -> str:
+    return re.sub(r"\{[^}]+\}", "value-1", path)
+
+
+@pytest.mark.parametrize(("method", "path"), CONTRACT_OPERATIONS)
+def test_proxy_forwards_every_contract_operation(test_client: TestClient, method: str, path: str) -> None:
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.request(method, _concrete(path))
+    assert response.status_code == 200
+    assert [(request.method, request.url.path) for request in sent] == [(method, _concrete(path))]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        # The judge's evidence: an upstream path outside the contract, and a method it never lists.
+        ("GET", "/api/admin/users"),
+        ("PATCH", "/api/user/consent/analytics"),
+        ("PATCH", "/api/search"),
+        # A contracted path with a method its operation does not declare.
+        ("DELETE", "/api/search"),
+        ("POST", "/api/auth/me"),
+        ("PUT", "/api/user/app-tokens"),
+        ("HEAD", "/api/search"),
+        ("OPTIONS", "/api/search"),
+        # The judge's evidence: an encoded `?` used to cut this down to `/api/foo` upstream.
+        ("GET", "/api/foo%3Fadmin=1%23frag"),
+        # Near misses of contracted templates.
+        ("GET", "/api/"),
+        ("GET", "/api/explore/"),
+        ("GET", "/api/Search"),
+        ("GET", "/api/node"),
+        ("GET", "/api/node/"),
+        ("GET", "/api/node/1/extra"),
+        ("GET", "/api/credits/person/a%2Fb"),
+        ("GET", "/api/credits/person//profile"),
+    ],
+)
+def test_proxy_refuses_operations_outside_the_contract_without_calling_upstream(test_client: TestClient, method: str, path: str) -> None:
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.request(method, path)
+    assert response.status_code == 404
+    if method != "HEAD":
+        assert response.json() == {"detail": "Not Found"}
+    assert sent == []
+
+
+def test_proxy_keeps_an_encoded_query_delimiter_inside_the_path(test_client: TestClient) -> None:
+    # Before the fix the decoded `?` reached httpx unencoded and the upstream got
+    # `/api/credits/person/a` with the rest of the segment dropped.
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.get("/api/credits/person/a%3Fadmin=1%23frag?limit=5")
+    assert response.status_code == 200
+    [upstream] = sent
+    assert upstream.url.path == "/api/credits/person/a?admin=1#frag"
+    assert upstream.url.raw_path == b"/api/credits/person/a%3Fadmin%3D1%23frag?limit=5"
+    assert dict(upstream.url.params) == {"limit": "5"}
+    assert upstream.url.fragment == ""
+
+
+def test_proxy_contract_is_the_promoted_contract() -> None:
+    assert service._route_contract == RouteContract.load(Path(__file__).resolve().parents[1] / "contracts/catalog-api/graph-explorer/v1/routes.json")

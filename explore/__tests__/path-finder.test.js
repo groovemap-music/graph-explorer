@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import vm from 'node:vm';
 import { loadScript, loadScriptDirect } from './helpers.js';
 
 /**
@@ -140,6 +141,7 @@ describe('initPathFinder', () => {
         loadScriptDirect('autocomplete.js');
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
         loadScript('chart-theme.js');
         loadScriptDirect('trends.js');
@@ -504,6 +506,61 @@ describe('initPathFinder', () => {
             await new Promise(r => setTimeout(r, 10));
 
             expect(window.apiClient.findPath).toHaveBeenLastCalledWith('Radiohead', 'artist', '808', 'label', 10, { fromId: null, toId: '808-b' });
+        });
+    });
+
+    describe('window.pathFinder.find (the Ask pill\'s find_path, gm-graph-explorer-nufl)', () => {
+        it('fills both ends and runs the same search Connect does', async () => {
+            window.apiClient.findPath.mockResolvedValue({ found: true, length: 1, path: [
+                { name: 'Warp', type: 'label' }, { name: 'Aphex Twin', type: 'artist', rel: 'RELEASED' },
+            ] });
+            await window.pathFinder.find({ from: 'Warp', to: 'Aphex Twin', fromType: 'label', toType: 'artist' });
+
+            expect(document.getElementById('pathFromInput').value).toBe('Warp');
+            expect(document.getElementById('pathToInput').value).toBe('Aphex Twin');
+            expect(document.getElementById('pathFromTypeBtn').textContent).toBe('Label');
+            expect(window.apiClient.findPath).toHaveBeenCalledWith('Warp', 'label', 'Aphex Twin', 'artist', 10, { fromId: null, toId: null });
+            expect(document.getElementById('pathResult').classList.contains('hidden')).toBe(false);
+        });
+
+        it('refuses a release end before searching', () => {
+            expect(() => window.pathFinder.find({ from: 'Autobahn', to: 'Kraftwerk', fromType: 'release', toType: 'artist' }))
+                .toThrow(/not a release/);
+            expect(window.apiClient.findPath).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('TimelineScrubber.setYear (the Ask pill\'s filter_graph by year, gm-graph-explorer-nufl)', () => {
+        let timeline;
+
+        beforeEach(async () => {
+            // app.js declares the class at the top level of a classic script, so it is a global binding.
+            const TimelineScrubber = vm.runInThisContext('TimelineScrubber');
+            timeline = new TimelineScrubber();
+            await timeline.init();
+            timeline.onYearChange = vi.fn();
+        });
+
+        it('shows the graph up to that year, as moving the slider there does', () => {
+            expect(timeline.setYear(1977)).toBe(1977);
+            expect(timeline.currentYear).toBe(1977);
+            expect(document.getElementById('timelineSlider').value).toBe('1977');
+            expect(document.getElementById('timelineYearLabel').textContent).toBe('1977');
+            expect(document.getElementById('timelineScrubber').classList.contains('hidden')).toBe(false);
+            expect(timeline.onYearChange).toHaveBeenCalledWith(1977);
+        });
+
+        it('holds a year outside the catalog to its nearest end', () => {
+            expect(timeline.setYear(1800)).toBe(1950);
+            expect(timeline.onYearChange).toHaveBeenCalledWith(1950);
+        });
+
+        it('null shows every year again, as Reset does', () => {
+            timeline.setYear(1977);
+            expect(timeline.setYear(null)).toBeNull();
+            expect(timeline.currentYear).toBeNull();
+            expect(document.getElementById('timelineYearLabel').textContent).toBe('All');
+            expect(timeline.onYearChange).toHaveBeenLastCalledWith(null);
         });
     });
 });

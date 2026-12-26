@@ -5,6 +5,28 @@ The public-facing graph exploration application for GrooveMap. It serves a stati
 This README is for developers and operators who build, run, or deploy the service. To use the
 application, read the [user guide](docs/user-guide.md).
 
+![Discography Strata: an artist's credits, masters, and pressings on three planes](docs/screenshots/discography-strata.png)
+![Genre Atlas: genres, styles, and landmark masters, with your collection marked](docs/screenshots/genre-atlas.png)
+
+*Discography Strata and the Genre Atlas, drawn from the demo's mock catalog.*
+
+## Try it without catalog-api
+
+`just demo` serves the built page on <http://127.0.0.1:8006> (set `DEMO_PORT` to change it) with the
+mock catalog from `tests/explore_test_app.py`, the one the end-to-end tests use. Search for
+"The Placeholder Band" and open Strata, or open Genres for the atlas. The data is invented, and
+any sign-in is accepted. It needs the tools from the quick start, and nothing else.
+
+```bash
+mise install
+just setup
+just demo
+```
+
+To run the whole stack with a real `catalog-api`, use the
+[`deployment`](https://github.com/groovemap-music/deployment) repository, which holds the compose
+files.
+
 ## Quick start
 
 You need [mise](https://mise.jdx.dev/) to install the pinned tools. The example proxies to a
@@ -34,7 +56,9 @@ and otherwise logs to the console with one warning. Set `LOG_FILE` to choose ano
 empty value to disable the file sink.
 
 Open <http://localhost:8006>. `GET /health` on that port, and on `8007`, reports that the process
-is up. Browser requests under `/api/*` are forwarded to `API_BASE_URL`. See the
+is up. Browser requests under `/api/*` are forwarded to `API_BASE_URL`. Behind a reverse proxy, set
+`FORWARDED_ALLOW_IPS` to the proxy's address so `catalog-api` sees each visitor's own address
+([Behind a reverse proxy](docs/configuration.md#behind-a-reverse-proxy)). See the
 [configuration guide](docs/configuration.md) for every setting.
 
 ```mermaid

@@ -2,9 +2,28 @@
  * Insights panel — displays precomputed analytics from the Insights Service.
  * Includes auto-refresh polling (#132).
  */
+
+// The tiles the Ask pill's open_insight_tile can open, by the names a tile id may take. Each value
+// is a `data-insight-tile` in index.html.
+const INSIGHT_TILES = {
+    top_artists: 'top_artists',
+    artists: 'top_artists',
+    genre_trends: 'genre_trends',
+    label_longevity: 'label_longevity',
+    longest_running_labels: 'label_longevity',
+    this_month: 'this_month',
+    this_month_in_music_history: 'this_month',
+    data_completeness: 'data_completeness',
+    completeness: 'data_completeness',
+    genre_atlas: 'genre_atlas',
+    atlas: 'genre_atlas',
+};
+
 class InsightsPanel {
     constructor() {
         this._loaded = false;
+        // The last load could not read any insight; polling loads again once they answer.
+        this._unavailable = false;
         this._isLoading = false;
         this._pollInterval = null;
         this._lastComputedAt = null;
@@ -44,12 +63,16 @@ class InsightsPanel {
                 window.apiClient.getInsightsStatus(),
             ]);
 
+            // Each call resolves to null only on an error status, so all four null means the
+            // insights could not be read at all. Insights that are reachable but not computed yet
+            // still answer, and each tile says "No data available yet" on its own.
             const hasData = artists || thisMonth || completeness || status;
             if (!hasData) {
-                this._showEmpty();
+                this._showUnavailable();
                 return;
             }
 
+            this._unavailable = false;
             if (this._content) this._content.classList.remove('hidden');
 
             this._renderTopArtists(artists);
@@ -67,15 +90,41 @@ class InsightsPanel {
             }
 
             this._loaded = true;
+            this._revealFocusedTile();
         } catch {
-            this._showEmpty();
+            this._showUnavailable();
         } finally {
             this._isLoading = false;
             if (this._loading) this._loading.classList.remove('active');
         }
     }
 
-    _showEmpty() {
+    /**
+     * Mark one tile and scroll to it once the pane shows (the Ask pill's open_insight_tile).
+     * Throws for a tile the pane does not have, so nothing changes for a made-up id.
+     * @param {string} tileId - e.g. "top_artists", "top-artists", "Label longevity"
+     * @returns {string} the tile opened
+     */
+    openTile(tileId) {
+        const key = INSIGHT_TILES[String(tileId ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')];
+        const tile = key ? document.querySelector(`[data-insight-tile="${key}"]`) : null;
+        if (!tile) throw new Error(`the Insights pane has no "${tileId}" tile`);
+        document.querySelectorAll('[data-insight-tile].insights-tile-focused')
+            .forEach((el) => el.classList.remove('insights-tile-focused'));
+        tile.classList.add('insights-tile-focused');
+        this._focusedTile = tile;
+        // The pane is shown after this returns; scroll once it is (and again when it has loaded).
+        setTimeout(() => this._revealFocusedTile(), 0);
+        return key;
+    }
+
+    _revealFocusedTile() {
+        this._focusedTile?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }
+
+    /** The insights could not be read; the placeholder says so, and polling retries (_checkForUpdates). */
+    _showUnavailable() {
+        this._unavailable = true;
         if (this._content) this._content.classList.add('hidden');
         if (this._placeholder) this._placeholder.classList.remove('hidden');
     }
@@ -302,27 +351,29 @@ class InsightsPanel {
             height: 250,
         };
 
-        Plotly.purge(el);
-        Plotly.newPlot(el, [trace], layout, { responsive: true, displayModeBar: false });
-        ChartTheme.track(el, () => {
-            const t = ChartTheme.colors();
-            return {
-                'xaxis.color': t.textMid,
-                'xaxis.gridcolor': t.grid,
-                'yaxis.color': t.textMid,
-                'yaxis.gridcolor': t.grid,
-                'font.color': t.textHigh,
-            };
-        }, () => {
-            const t = ChartTheme.series();
-            return {
-                update: {
-                    'line.color': t.accent,
-                    'marker.color': t.accent,
-                    fillcolor: ChartTheme.alpha(t.accent, 0.15),
-                },
-                traces: [0],
-            };
+        ChartTheme.whenPlotly(() => {
+            Plotly.purge(el);
+            Plotly.newPlot(el, [trace], layout, { responsive: true, displayModeBar: false });
+            ChartTheme.track(el, () => {
+                const t = ChartTheme.colors();
+                return {
+                    'xaxis.color': t.textMid,
+                    'xaxis.gridcolor': t.grid,
+                    'yaxis.color': t.textMid,
+                    'yaxis.gridcolor': t.grid,
+                    'font.color': t.textHigh,
+                };
+            }, () => {
+                const t = ChartTheme.series();
+                return {
+                    update: {
+                        'line.color': t.accent,
+                        'marker.color': t.accent,
+                        fillcolor: ChartTheme.alpha(t.accent, 0.15),
+                    },
+                    traces: [0],
+                };
+            });
         });
     }
 
@@ -508,6 +559,12 @@ class InsightsPanel {
         try {
             const status = await window.apiClient.getInsightsStatus();
             if (!status?.statuses) return;
+            if (this._unavailable) {
+                // The last load could not read the insights and they answer again: load them now,
+                // rather than leave the pane saying they are unavailable until it is reopened.
+                await this.load();
+                return;
+            }
 
             const newTimestamps = new Map(
                 status.statuses.map(s => [s.insight_type, s.last_computed])

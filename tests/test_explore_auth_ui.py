@@ -7,6 +7,8 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.conftest import mock_catalog_url
+
 
 _MOCK_TOKEN = "mock-test-access-token-abc123"  # nosec B105
 
@@ -678,7 +680,7 @@ _FIRST_GM_ID = "gm:release:30"
 def _open_discover(page: Page, test_server: str) -> None:
     """Sign in, clear the recorded event log, and open the Discover pane."""
     _set_logged_in(page, test_server)
-    page.request.delete(f"{test_server}/api/activity/events")
+    page.request.delete(f"{mock_catalog_url(test_server)}/_test/activity-events")
     page.locator('[data-pane="recommendations"]').click()
     expect(page.locator("#recommendationsPane")).to_have_class(re.compile(r"\bactive\b"), timeout=5000)
     expect(page.locator(".recommendation-item").first).to_be_visible(timeout=8000)
@@ -686,7 +688,7 @@ def _open_discover(page: Page, test_server: str) -> None:
 
 def _recorded_events(page: Page, test_server: str) -> list[dict[str, str]]:
     """Read back what the page has posted to the activity route."""
-    return list(page.request.get(f"{test_server}/api/activity/events").json()["events"])
+    return list(page.request.get(f"{mock_catalog_url(test_server)}/_test/activity-events").json()["events"])
 
 
 def _expect_recorded(page: Page, test_server: str, event_type: str) -> dict[str, str]:
@@ -796,7 +798,7 @@ class TestExploreRecommendationOutcomes:
         page.evaluate("window.localStorage.removeItem('auth_token')")
         page.reload(wait_until="domcontentloaded", timeout=30000)
         _wait_for_alpine(page)
-        page.request.delete(f"{test_server}/api/activity/events")
+        page.request.delete(f"{mock_catalog_url(test_server)}/_test/activity-events")
 
         # Render a row that would carry controls for a signed-in user, so this
         # exercises the anonymous branch rather than the empty-list one, then
@@ -825,7 +827,7 @@ _FIT_TITLE = "Never Gonna Give You Up"
 def _open_fit(page: Page, test_server: str) -> None:
     """Sign in, clear the recorded event log, and open the fit pane."""
     _set_logged_in(page, test_server)
-    page.request.delete(f"{test_server}/api/activity/events")
+    page.request.delete(f"{mock_catalog_url(test_server)}/_test/activity-events")
     page.locator('[data-pane="fit"]').click()
     expect(page.locator("#fitPane")).to_have_class(re.compile(r"\bactive\b"), timeout=5000)
     expect(page.locator("#fitPicker")).to_be_visible(timeout=5000)

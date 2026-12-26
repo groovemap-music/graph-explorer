@@ -4,11 +4,14 @@ import argparse
 import json
 import re
 import subprocess
+import zipfile
 from hashlib import sha256
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Where the wheel carries the contract the proxy enforces (pyproject's wheel force-include).
+WHEEL_CONTRACT = "explore/contract/routes.json"
 
 
 def route_pattern(path: str) -> re.Pattern[str]:
@@ -17,7 +20,15 @@ def route_pattern(path: str) -> re.Pattern[str]:
     return re.compile("^" + "".join("[^/]+" if piece.startswith("{") else re.escape(piece) for piece in pieces) + "$")
 
 
-def check(producer_repo: Path | None = None) -> None:
+def check_wheel(wheel: Path, contract_bytes: bytes) -> None:
+    """The built wheel carries the promoted contract byte for byte, where the proxy loads it."""
+    with zipfile.ZipFile(wheel) as archive:
+        assert WHEEL_CONTRACT in archive.namelist(), f"{wheel.name} omits {WHEEL_CONTRACT}; the proxy would not start"
+        assert archive.read(WHEEL_CONTRACT) == contract_bytes, f"{wheel.name} carries a {WHEEL_CONTRACT} that differs from the promoted contract"
+    print(f"verified {WHEEL_CONTRACT} in {wheel.name}")
+
+
+def check(producer_repo: Path | None = None, wheel: Path | None = None) -> None:
     contract_root = ROOT / "contracts/catalog-api/graph-explorer/v1"
     source = json.loads((contract_root / "source.json").read_text())
     contract_path = contract_root / "routes.json"
@@ -37,6 +48,9 @@ def check(producer_repo: Path | None = None) -> None:
         assert expected == contract_bytes, "promoted bytes differ from the pinned producer revision"
         assert sha256(expected).hexdigest() == source["contract_sha256"]
         print(f"verified {producer_path} at {source['producer_commit']} ({source['contract_sha256']})")
+
+    if wheel:
+        check_wheel(wheel, contract_bytes)
 
     # An operation carries its method and path, and may carry the query parameters the producer
     # promised this consumer, the fixed query values that select it and the response fields it promised. The key set is checked rather than ignored so a producer that
@@ -71,8 +85,13 @@ def main() -> None:
         type=Path,
         help="optionally verify the promoted bytes with git show from this local producer checkout",
     )
+    parser.add_argument(
+        "--wheel",
+        type=Path,
+        help="also verify that this built wheel carries the promoted contract the proxy enforces",
+    )
     args = parser.parse_args()
-    check(args.producer_repo)
+    check(args.producer_repo, args.wheel)
 
 
 if __name__ == "__main__":

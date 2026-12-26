@@ -60,6 +60,11 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["explore"]
 
+# The proxy enforces the promoted route contract at runtime (explore/route_contract.py), so the
+# wheel carries the exact promoted bytes; `just artifact-check` compares them with the source file.
+[tool.hatch.build.targets.wheel.force-include]
+"contracts/catalog-api/graph-explorer/v1/routes.json" = "explore/contract/routes.json"
+
 [tool.hatch.build]
 artifacts = ["explore/static/tailwind.css", "explore/static/vendor"]
 

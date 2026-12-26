@@ -58,6 +58,8 @@ import {
     verticalLinksKey,
 } from './strata-scene.js';
 
+/** The width under which the plane labels move into the toolbar (the app's phone breakpoint). */
+const PLANE_DOCK_QUERY = '(max-width: 639.98px)';
 const PLANE_NAMES = Object.freeze(['Credits', 'Masters', 'Releases']);
 const PLANE_MARGIN = 7;
 const HULL_COLORS = 4;
@@ -264,6 +266,7 @@ export class StrataRenderer extends EventTarget {
         this.matchMedia = options.matchMedia === undefined ? globalThis.matchMedia?.bind(globalThis) : options.matchMedia;
         this.reduceQuery = typeof this.matchMedia === 'function' ? this.matchMedia('(prefers-reduced-motion: reduce)') : null;
         this.reduce = prefersReducedMotion(this.matchMedia);
+        this.bindPlaneDock(options.planeDock);
         this.onReduceChange = (event) => {
             this.reduce = !!event.matches;
             if (this.reduce && this.tween) {
@@ -555,6 +558,8 @@ export class StrataRenderer extends EventTarget {
             object.material.dispose();
         }
         this.gl.dispose();
+        this.planeDockQuery?.removeEventListener?.('change', this.planeDockPlace);
+        for (const { el } of this.planeLabels) el.remove();
         this.canvas.remove();
         this.overlay.remove();
         this.stage.classList.remove('strata-stage');
@@ -916,6 +921,12 @@ export class StrataRenderer extends EventTarget {
         const bw = WORLD_WIDTH / 2 + PLANE_MARGIN;
         const bd = WORLD_DEPTH / 2 + PLANE_MARGIN;
         this.planeLabels.forEach(({ el }, level) => {
+            if (this.planeDocked) {
+                // Docked in the toolbar: the toolbar lays the label out, so nothing is projected
+                // and nothing is reserved. It reads while its plane is shown.
+                el.hidden = !this.planeVisible(level);
+                return;
+            }
             let best = null;
             if (this.planeVisible(level)) {
                 for (const [cx, cz] of [[-bw, -bd], [bw, -bd], [bw, bd], [-bw, bd]]) {
@@ -940,6 +951,37 @@ export class StrataRenderer extends EventTarget {
         this.stats.labelsShown = placed.length;
         this.hideLabelsExcept(shown);
         return true;
+    }
+
+    /**
+     * Under 640 px the plane labels leave the stage and sit in `dock`, an element in the toolbar,
+     * where they wrap with it instead of being drawn over the genre labels. Wider, they are drawn
+     * on the stage beside their plane, as before.
+     */
+    bindPlaneDock(dock) {
+        this.planeDocked = false;
+        if (!dock || typeof this.matchMedia !== 'function') return;
+        const query = this.matchMedia(PLANE_DOCK_QUERY);
+        const place = () => {
+            this.planeDocked = !!query?.matches;
+            this.planeLabels.forEach(({ el }, level) => {
+                if (this.planeDocked) {
+                    el.hidden = !this.planeVisible(level);
+                    el.style.removeProperty('transform');
+                    el.classList.add('strata-plane-label--docked');
+                    dock.append(el);
+                } else {
+                    el.classList.remove('strata-plane-label--docked');
+                    this.overlay.append(el);
+                    el.hidden = true;
+                }
+            });
+        };
+        place();
+        query?.addEventListener?.('change', place);
+        this.planeDock = dock;
+        this.planeDockQuery = query;
+        this.planeDockPlace = place;
     }
 
     show(el, x, y, shown) {

@@ -20,17 +20,14 @@ function makeApp() {
         activePane: 'explore',
         currentEntity: null,
         _switchPane: vi.fn(),
-        _loadExplore: vi.fn(),
+        _loadExplore: vi.fn().mockResolvedValue(true),
         graph: {
-            clearAll: vi.fn(),
-            addEntity: vi.fn(),
+            nodes: [],
+            addExploreRoot: vi.fn().mockResolvedValue(true),
             snapshot: vi.fn().mockReturnValue({ nodes: [], links: [] }),
             restore: vi.fn(),
         },
         trends: { setRange: vi.fn(), getRange: vi.fn().mockReturnValue(null) },
-        credits: { show: vi.fn() },
-        insights: { openTile: vi.fn() },
-        nlq: { setFollowups: vi.fn() },
     };
 }
 
@@ -210,8 +207,8 @@ describe('initNlq orchestrator', () => {
         openAndSubmit('switch to nonsense pane');
 
         const answerSlot = document.querySelector('[data-testid="nlq-pill-answer"]');
-        expect(answerSlot.textContent).not.toContain('✓ switch_pane');
-        expect(answerSlot.textContent).toContain('1 action(s) skipped');
+        expect(answerSlot.textContent).not.toContain('✓ Switched view');
+        expect(answerSlot.textContent).toContain('✗ Could not switch view (its arguments were invalid)');
         expect(app._switchPane).not.toHaveBeenCalledWith('nonsense');
         // Nothing was actually applied, so no Undo affordance should render.
         expect(document.querySelector('[data-testid="nlq-answer-undo"]')).toBeNull();
@@ -242,5 +239,58 @@ describe('initNlq orchestrator', () => {
         const answerSlot = document.querySelector('[data-testid="nlq-pill-answer"]');
         expect(answerSlot).not.toBeNull();
         expect(answerSlot.textContent).toContain('Anjunabeats');
+    });
+
+    it('names an action it cannot carry out as a failure with the reason (gm-graph-explorer-nufl)', async () => {
+        const apiClient = makeApiClient({
+            enabled: true,
+            streamMode: 'result',
+            result: {
+                summary: 'Techno on Warp',
+                entities: [],
+                actions: [
+                    { type: 'switch_pane', pane: 'trends' },
+                    { type: 'filter_graph', by: 'genre', value: 'Techno' },
+                    { type: 'show_credits', name: 'Warp', entity_type: 'label' },
+                ],
+            },
+        });
+        const app = makeApp();
+        initNlq({ app, apiClient, mountId: 'nlqPillMount' });
+        await flush();
+
+        openAndSubmit('techno on warp');
+
+        const log = document.querySelector('.nlq-action-log').textContent;
+        expect(log).toContain('✓ Opened Trends');
+        expect(log).toContain('✗ Could not filter the graph (the graph can be filtered by year only, not by genre)');
+        expect(log).toContain('✗ Could not show credits (credits are listed for people, and Warp is a label)');
+        expect(log).not.toContain('✓ filter_graph');
+        expect(log).not.toContain('✓ show_credits');
+    });
+
+    it('shows suggest_followups as chips under the answer that ask the follow-up', async () => {
+        const apiClient = makeApiClient({
+            enabled: true,
+            streamMode: 'result',
+            result: {
+                summary: 'Kraftwerk formed in 1970.',
+                entities: [],
+                actions: [{ type: 'suggest_followups', queries: ['Who produced Autobahn?', 'Kraftwerk vs Neu!'] }],
+            },
+        });
+        const app = makeApp();
+        initNlq({ app, apiClient, mountId: 'nlqPillMount' });
+        await flush();
+
+        openAndSubmit('when did kraftwerk form');
+
+        expect(document.querySelector('.nlq-action-log').textContent).toContain('✓ Suggested 2 follow-up questions');
+        const chips = [...document.querySelectorAll('[data-testid="nlq-followup-chip"]')];
+        expect(chips.map((c) => c.textContent)).toEqual(['Who produced Autobahn?', 'Kraftwerk vs Neu!']);
+
+        chips[0].click();
+        expect(apiClient.askNlqStream).toHaveBeenCalledTimes(2);
+        expect(apiClient.askNlqStream.mock.calls[1][0]).toBe('Who produced Autobahn?');
     });
 });

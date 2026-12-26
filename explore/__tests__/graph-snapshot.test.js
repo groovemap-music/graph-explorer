@@ -65,6 +65,11 @@ function setupDOM() {
     placeholder.id = 'graphPlaceholder';
     document.body.appendChild(placeholder);
 
+    const legend = document.createElement('div');
+    legend.id = 'graphLegend';
+    legend.className = 'graph-legend hidden';
+    document.body.appendChild(legend);
+
     ['zoomInBtn', 'zoomOutBtn', 'zoomResetBtn', 'fullscreenBtn'].forEach(id => {
         const btn = document.createElement('button');
         btn.id = id;
@@ -75,7 +80,7 @@ function setupDOM() {
     });
 }
 
-describe('GraphVisualization snapshot/restore/clearAll/addEntity', () => {
+describe('GraphVisualization snapshot/restore', () => {
     let graph;
 
     beforeAll(() => {
@@ -85,6 +90,7 @@ describe('GraphVisualization snapshot/restore/clearAll/addEntity', () => {
         setupDOM();
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
     });
 
@@ -113,23 +119,16 @@ describe('GraphVisualization snapshot/restore/clearAll/addEntity', () => {
         expect(graph._render).toHaveBeenCalled();
     });
 
-    it('clearAll empties nodes and links and calls _render', () => {
-        graph.nodes = [{ id: '1' }];
-        graph.links = [{ source: '1', target: '2' }];
-        graph._render = vi.fn();
-        graph.clearAll();
-        expect(graph.nodes).toEqual([]);
-        expect(graph.links).toEqual([]);
-        expect(graph._render).toHaveBeenCalled();
-    });
-
-    it('addEntity appends a node and calls _render', () => {
-        graph.nodes = [];
-        graph._render = vi.fn();
-        graph.addEntity({ name: 'Aphex Twin', entity_type: 'artist' });
-        expect(graph.nodes).toHaveLength(1);
-        expect(graph.nodes[0]).toMatchObject({ id: 'Aphex Twin', name: 'Aphex Twin', type: 'artist' });
-        expect(graph._render).toHaveBeenCalled();
+    it('an undo back to an empty graph brings the invitation back, and one with nodes hides it', () => {
+        const placeholder = document.getElementById('graphPlaceholder');
+        const legend = document.getElementById('graphLegend');
+        graph.restore({ nodes: [{ id: '2', name: 'Kraftwerk', type: 'artist' }], links: [] });
+        expect(placeholder.classList.contains('hidden')).toBe(true);
+        expect(legend.classList.contains('hidden')).toBe(false);
+        graph.restore({ nodes: [], links: [] });
+        expect(placeholder.classList.contains('hidden')).toBe(false);
+        // The legend keys the drawn nodes; with none drawn it goes too.
+        expect(legend.classList.contains('hidden')).toBe(true);
     });
 });
 
@@ -155,6 +154,7 @@ describe('shareable snapshots carry no Taste Strata layer', () => {
         setupDOM();
         loadScriptDirect('graph-state.js');
         loadScriptDirect('graph-labels.js');
+        loadScriptDirect('graph-layout.js');
         loadScriptDirect('graph.js');
     });
 

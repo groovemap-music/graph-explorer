@@ -92,14 +92,7 @@ class TimelineScrubber {
             }
         });
 
-        this.resetBtn.addEventListener('click', () => {
-            this.pause();
-            this.slider.value = this.maxYear;
-            this.currentYear = null;
-            this.yearLabel.textContent = 'All';
-            this._previousGenres.clear();
-            if (this.onYearChange) this.onYearChange(null);
-        });
+        this.resetBtn.addEventListener('click', () => this.setYear(null));
 
         this.compareBtn.addEventListener('click', () => this.enterCompare());
         this.exitCompareBtn.addEventListener('click', () => this.exitCompare());
@@ -150,6 +143,34 @@ class TimelineScrubber {
         if (this.comparing) this.exitCompare();
         this.pause();
         this.container.classList.add('hidden');
+    }
+
+    /**
+     * Show the graph as it stood up to `year`, as moving the slider there would; null shows every
+     * year again, as Reset does. A year outside the catalog's range is held to its nearest end.
+     * The Ask pill's filter_graph action and its undo come through here. Returns the year shown.
+     * @param {number|null} year
+     * @returns {number|null}
+     */
+    setYear(year) {
+        if (this.comparing) this.exitCompare();
+        this.pause();
+        clearTimeout(this._debounceTimer);
+        if (year === null || year === undefined) {
+            this.slider.value = this.maxYear;
+            this.currentYear = null;
+            this.yearLabel.textContent = 'All';
+            this._previousGenres.clear();
+            if (this.onYearChange) this.onYearChange(null);
+            return null;
+        }
+        const shown = Math.max(this.minYear, Math.min(this.maxYear, year));
+        this.currentYear = shown;
+        this.slider.value = shown;
+        this.yearLabel.textContent = String(shown);
+        if (this._ready) this.container.classList.remove('hidden');
+        this._emitYearChange(shown);
+        return shown;
     }
 
     _onSliderInput() {
@@ -385,6 +406,11 @@ function clearLabelPicker(boxId) {
 // The Explore pane's views, and the key the last one chosen is remembered under.
 const EXPLORE_VIEWS = ['graph', 'strata', 'table'];
 const EXPLORE_VIEW_KEY = 'explore.view';
+const GRAPH_HINT_KEY = 'explore.graphHintDismissed';
+// What clicking a node does, worded for the input in use. A touch screen has no double-click
+// (browsers keep double-tap for page zoom), so a touch visitor expands a node from its details.
+const GRAPH_HINT_POINTER = 'Click a node for details, double-click to expand it.';
+const GRAPH_HINT_TOUCH = 'Tap a node for details, then choose Explore in the details to expand it.';
 
 /**
  * Main application controller.
@@ -610,6 +636,11 @@ class ExploreApp {
         // Explore view toggle: graph, strata, and the strata table
         document.querySelectorAll('[data-explore-view]').forEach(button => {
             button.addEventListener('click', () => this._setExploreView(button.dataset.exploreView));
+        });
+
+        // The empty graph's examples: a search each, and one that opens the Genre Atlas
+        document.querySelectorAll('#graphExamples [data-example-name], #graphExamples [data-example-pane]').forEach(button => {
+            button.addEventListener('click', () => this._runExample(button.dataset));
         });
 
         // Login form
@@ -1097,7 +1128,9 @@ class ExploreApp {
         }
     }
 
-    _setSearchType(type) {
+    // suggest: re-ask the autocomplete for what the box holds under the new type. Off when the
+    // caller is about to replace the box's text and search it (_searchFor).
+    _setSearchType(type, { suggest = true } = {}) {
         this.searchType = type;
         const btn = document.getElementById('searchTypeBtn');
         if (btn) btn.textContent = type.charAt(0).toUpperCase() + type.slice(1);
@@ -1107,7 +1140,7 @@ class ExploreApp {
         });
 
         const input = document.getElementById('searchInput');
-        if (input?.value.trim().length >= 2) {
+        if (suggest && input?.value.trim().length >= 2) {
             this.autocomplete._search(input.value.trim());
         }
     }
@@ -1116,10 +1149,10 @@ class ExploreApp {
     // Search & graph
     // ------------------------------------------------------------------ //
 
-    async _onSearch(name, id = null) {
+    async _onSearch(name, id = null, { pushHistory = true } = {}) {
         this.currentQuery = name;
         this.currentQueryId = this.searchType === 'label' ? id : null;
-        this._pushState(name, this.searchType, this.currentQueryId);
+        if (pushHistory) this._pushState(name, this.searchType, this.currentQueryId);
 
         if (this.activePane === 'explore') {
             await this._loadExplore(name, this.searchType, this.currentQueryId);
@@ -1128,6 +1161,11 @@ class ExploreApp {
         }
     }
 
+    /**
+     * Center the graph on one entity. Resolves true once it is drawn, and false when nothing was
+     * (no such entity, a label name several labels share, the catalog out of reach, or a newer
+     * explore that replaced this one).
+     */
     async _loadExplore(name, type, id = null) {
         // Guard against out-of-order responses: mirrors the _nodeClickRequestId
         // pattern (migration-regression-5fg0) so a slower earlier explore load can
@@ -1137,36 +1175,49 @@ class ExploreApp {
         loading.classList.add('active');
         let loaded = false;
         try {
-            const data = await window.apiClient.explore(name, type, id);
-            if (requestId !== this._exploreRequestId) return;
+            let data;
+            try {
+                data = await window.apiClient.explore(name, type, id);
+            } catch {
+                // The request never got an answer (offline, DNS, the proxy gone): the catalog is out of reach.
+                data = { failed: true, status: 0 };
+            }
+            if (requestId !== this._exploreRequestId) return false;
             if (data?.ambiguous) {
                 // Several labels share the name: list them; picking one explores that label by id.
                 this._renderLabelPicker('graphAmbiguous', data, (candidate) => this._onSearch(data.name, candidate.id));
-                return;
+                return false;
             }
             this._clearLabelPicker('graphAmbiguous');
-            if (data) {
-                await new Promise((resolve) => {
-                    // Set callback BEFORE setExploreData to avoid race where
-                    // all expansions complete before the callback is registered
-                    this.graph.onExpandsComplete = () => {
-                        this.graph.onExpandsComplete = null;
-                        resolve();
-                    };
-                    this.graph.setExploreData(data);
-                    // Fallback: if no expansions were needed, resolve immediately
-                    if (this.graph._pendingExpands <= 0) {
-                        this.graph.onExpandsComplete = null;
-                        resolve();
-                    }
-                });
-                if (requestId !== this._exploreRequestId) return;
-                // Decorate release nodes with ownership badges if logged in
-                await this._decorateOwnership();
-                if (requestId !== this._exploreRequestId) return;
-                loaded = true;
-                this._setExploreArtist(type === 'artist' ? data.center : null);
+            if (!data || data.failed) {
+                // Say why nothing was drawn, where the graph would be, instead of leaving the last screen up.
+                const [icon, text] = ExploreApp._exploreFailureMessage(name, type, data?.status ?? 0);
+                this.graph.showMessage(text, icon);
+                this._setExploreArtist(null);
+                return false;
             }
+            await new Promise((resolve) => {
+                // Set callback BEFORE setExploreData to avoid race where
+                // all expansions complete before the callback is registered
+                this.graph.onExpandsComplete = () => {
+                    this.graph.onExpandsComplete = null;
+                    resolve();
+                };
+                this.graph.setExploreData(data);
+                // Fallback: if no expansions were needed, resolve immediately
+                if (this.graph._pendingExpands <= 0) {
+                    this.graph.onExpandsComplete = null;
+                    resolve();
+                }
+            });
+            if (requestId !== this._exploreRequestId) return false;
+            // Decorate release nodes with ownership badges if logged in
+            await this._decorateOwnership();
+            if (requestId !== this._exploreRequestId) return false;
+            loaded = true;
+            this._graphDrawn = true;
+            this._syncGraphHint();
+            this._setExploreArtist(type === 'artist' ? data.center : null);
         } finally {
             if (requestId === this._exploreRequestId) {
                 loading.classList.remove('active');
@@ -1176,6 +1227,22 @@ class ExploreApp {
         if (loaded) {
             await this.timeline.init();
         }
+        // A newer explore may have replaced this graph while the timeline loaded.
+        return loaded && requestId === this._exploreRequestId;
+    }
+
+    /**
+     * What to say when an explore call drew nothing, by the status it answered with (0: no answer).
+     * @returns {[string, string]} a Material Symbols icon and the sentence
+     */
+    static _exploreFailureMessage(name, type, status) {
+        if (status === 404) {
+            return ['search_off', `No ${type || 'entity'} named "${name}". Check the spelling, or pick a suggestion as you type.`];
+        }
+        if (status === 0 || status >= 500) {
+            return ['cloud_off', 'GrooveMap cannot reach its catalog right now. Try again in a moment.'];
+        }
+        return ['error', `GrooveMap could not explore "${name}" (error ${status}).`];
     }
 
     async _decorateOwnership() {
@@ -1242,6 +1309,50 @@ class ExploreApp {
         }
     }
 
+    static _graphHintDismissed() {
+        try {
+            return localStorage.getItem(GRAPH_HINT_KEY) === '1';
+        } catch {
+            return false;
+        }
+    }
+
+    /** The hint's wording for the input in use: a coarse pointer with no hover is a touch screen. */
+    static _graphHintText() {
+        const touch = window.matchMedia?.('(pointer: coarse)').matches && window.matchMedia('(hover: none)').matches;
+        return touch ? GRAPH_HINT_TOUCH : GRAPH_HINT_POINTER;
+    }
+
+    /**
+     * Show the graph hint once a graph has drawn, while the graph is the view on screen, unless it
+     * was dismissed. The screen-reader announcement is made once per page load, the first time it shows.
+     */
+    _syncGraphHint() {
+        const hint = document.getElementById('exploreHint');
+        if (!hint) return;
+        const show = this._graphDrawn && this.exploreView === 'graph' && !ExploreApp._graphHintDismissed();
+        if (show) {
+            const text = ExploreApp._graphHintText();
+            document.getElementById('exploreHintText').textContent = text;
+            if (!this._graphHintAnnounced) {
+                this._graphHintAnnounced = true;
+                document.getElementById('exploreHintAnnounce').textContent = text;
+            }
+            if (!this._graphHintWired) {
+                this._graphHintWired = true;
+                document.getElementById('exploreHintDismiss').addEventListener('click', () => {
+                    try {
+                        localStorage.setItem(GRAPH_HINT_KEY, '1');
+                    } catch (err) {
+                        console.warn('Graph hint dismissal not saved', err);
+                    }
+                    this._syncGraphHint();
+                });
+            }
+        }
+        hint.hidden = !show;
+    }
+
     static _saveExploreView(view) {
         // localStorage.setItem throws when storage is full or access is denied. Losing the
         // preference must never break switching the view.
@@ -1270,9 +1381,12 @@ class ExploreApp {
             button.setAttribute('aria-pressed', String(on));
         });
         const strata = view !== 'graph';
+        // The graph and its details panel share one row of the pane (#exploreGraphStage); strata
+        // takes the row's place, and has its own details panel.
+        document.getElementById('exploreGraphStage')?.classList.toggle('hidden', strata);
         document.getElementById('graphContainer')?.classList.toggle('hidden', strata);
-        // The graph's details panel belongs to the graph; strata has its own.
         document.getElementById('infoPanel')?.classList.toggle('hidden', strata);
+        this._syncGraphHint();
         if (strata) {
             document.getElementById('infoPanel')?.classList.remove('open');
             if (this.timeline.comparing) this.timeline.exitCompare();
@@ -1442,7 +1556,9 @@ class ExploreApp {
         history.pushState({ name, type }, '', `?${params}`);
     }
 
-    async _restoreFromUrl() {
+    // fromHistory: the address already holds this entry (Back/Forward), so the
+    // load must not push another one on top of it.
+    async _restoreFromUrl({ fromHistory = false } = {}) {
         const params = new URLSearchParams(window.location.search);
         const snapshotToken = params.get('snapshot');
         if (snapshotToken) {
@@ -1453,10 +1569,32 @@ class ExploreApp {
         const type = params.get('type');
         const id = params.get('id');
         if (name && type) {
-            this._setSearchType(type);
-            document.getElementById('searchInput').value = name;
-            this._onSearch(name, id);
+            await this._searchFor(name, type, id, { pushHistory: !fromHistory });
         }
+    }
+
+    /**
+     * Search as if the user had picked the type and typed the name: the search bar shows both, and
+     * the address records the search (unless pushHistory is false).
+     */
+    async _searchFor(name, type, id = null, { pushHistory = true } = {}) {
+        this._setSearchType(type, { suggest: false });
+        document.getElementById('searchInput').value = name;
+        this.autocomplete.cancel();
+        await this._onSearch(name, id, { pushHistory });
+    }
+
+    /**
+     * One of the empty graph's examples (#graphExamples): either a search, drawn in the graph like
+     * any other, or a pane to open (the Genre Atlas).
+     * @param {{exampleName?: string, exampleType?: string, examplePane?: string}} example
+     */
+    async _runExample({ exampleName, exampleType, examplePane }) {
+        if (examplePane) {
+            this._switchPane(examplePane);
+            return;
+        }
+        if (exampleName && exampleType) await this._searchFor(exampleName, exampleType);
     }
 
     async _loadSnapshot(token) {
@@ -1464,7 +1602,11 @@ class ExploreApp {
         loading.classList.add('active');
         try {
             const data = await window.apiClient.restoreSnapshot(token);
-            if (data) this.graph.restoreSnapshot(data.nodes, data.center);
+            if (data) {
+                this.graph.restoreSnapshot(data.nodes, data.center);
+                this._graphDrawn = true;
+                this._syncGraphHint();
+            }
         } finally {
             loading.classList.remove('active');
         }
@@ -1599,7 +1741,7 @@ class ExploreApp {
             nodes.push(collabSection);
             // Trigger async load
             if (window.collaboratorsPanel && details.id) {
-                window.collaboratorsPanel.load(details.id);
+                window.collaboratorsPanel.load(details.id, collabContainer);
             }
         } else if (type === 'release') {
             if (details.year) nodes.push(this._detailStat('Year', details.year));
@@ -1922,7 +2064,13 @@ document.addEventListener('DOMContentLoaded', () => {
             dropdown.classList.remove('show');
             if (q.length < 3) return;
             debounceTimer = setTimeout(async () => {
-                const results = await window.apiClient.autocomplete(q, getType(), 8);
+                let results;
+                try {
+                    results = await window.apiClient.autocomplete(q, getType(), 8);
+                } catch {
+                    // No suggestions to offer; the path search itself reports an unreachable catalog.
+                    results = [];
+                }
                 // The visitor may have tabbed or tapped on while this was in flight. A list that opens now
                 // would stay over the buttons below, Connect included.
                 if (document.activeElement !== input) return;
@@ -2098,6 +2246,29 @@ document.addEventListener('DOMContentLoaded', () => {
             connectBtn.disabled = false;
         }
     }
+
+    // The Ask pill's find_path action (nlq-handlers.js): fill both ends and run the same search
+    // the Connect button does, so the result, or the reason there is none, shows in this pane.
+    const PATH_TYPES = ['artist', 'genre', 'label', 'style'];
+    const typeLabel = (type) => type.charAt(0).toUpperCase() + type.slice(1);
+    window.pathFinder = {
+        find({ from, to, fromType: wantedFrom, toType: wantedTo }) {
+            for (const type of [wantedFrom, wantedTo]) {
+                if (!PATH_TYPES.includes(type)) {
+                    throw new Error(`Find Path connects artists, genres, labels and styles, not a ${type}`);
+                }
+            }
+            fromInput.value = from;
+            toInput.value = to;
+            fromType = wantedFrom;
+            toType = wantedTo;
+            fromId = null;
+            toId = null;
+            fromTypeBtn.textContent = typeLabel(fromType);
+            toTypeBtn.textContent = typeLabel(toType);
+            return handleConnect();
+        },
+    };
 
     connectBtn.addEventListener('click', handleConnect);
     [fromInput, toInput].forEach(el => {

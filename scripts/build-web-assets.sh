@@ -20,6 +20,7 @@ cp "${repo_root}"/explore/node_modules/@fontsource/jetbrains-mono/files/jetbrain
 cp "${repo_root}"/explore/node_modules/@fontsource/jura/latin-{300,400}.css "${vendor}/fonts/jura/"
 cp "${repo_root}"/explore/node_modules/@fontsource/jura/files/jura-latin-{300,400}-normal.woff* "${vendor}/fonts/jura/files/"
 cp "${repo_root}/explore/node_modules/material-symbols/outlined.css" "${vendor}/fonts/material-symbols/"
-cp "${repo_root}/explore/node_modules/material-symbols/material-symbols-outlined.woff2" "${vendor}/fonts/material-symbols/"
+# The committed subset (scripts/subset-icons.py): the icons the UI uses, not the package's 4 MB font.
+cp "${repo_root}/explore/fonts/material-symbols/material-symbols-outlined.woff2" "${vendor}/fonts/material-symbols/material-symbols-outlined.woff2"
 test "$(find "${vendor}" -maxdepth 1 -type f | wc -l | tr -d ' ')" = "8"
 node "${repo_root}/explore/scripts/vendor-licenses.mjs" build

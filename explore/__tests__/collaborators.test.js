@@ -195,7 +195,7 @@ describe('CollaboratorsPanel', () => {
         it('should call apiClient.getCollaborators and render', async () => {
             window.apiClient.getCollaborators.mockResolvedValue(MOCK_DATA);
 
-            await window.collaboratorsPanel.load('123');
+            await window.collaboratorsPanel.load('123', document.getElementById('collaboratorsContainer'));
 
             expect(window.apiClient.getCollaborators).toHaveBeenCalledWith('123');
             const container = document.getElementById('collaboratorsContainer');
@@ -209,7 +209,7 @@ describe('CollaboratorsPanel', () => {
             loadingText.textContent = 'Loading...';
             container.appendChild(loadingText);
 
-            await window.collaboratorsPanel.load('123');
+            await window.collaboratorsPanel.load('123', document.getElementById('collaboratorsContainer'));
 
             // The stuck-forever "Loading..." placeholder must be replaced by
             // a failure message, not left in place indefinitely.
@@ -225,7 +225,7 @@ describe('CollaboratorsPanel', () => {
             container.appendChild(loadingText);
 
             // Must not throw / produce an unhandled rejection.
-            await expect(window.collaboratorsPanel.load('123')).resolves.toBeUndefined();
+            await expect(window.collaboratorsPanel.load('123', document.getElementById('collaboratorsContainer'))).resolves.toBeUndefined();
 
             expect(container.textContent).not.toBe('Loading...');
             expect(container.textContent).toContain('Failed to load collaborators');
@@ -233,9 +233,19 @@ describe('CollaboratorsPanel', () => {
 
         it('should not crash when container is missing', async () => {
             window.apiClient.getCollaborators.mockResolvedValue(MOCK_DATA);
-            document.body.textContent = '';
 
-            await window.collaboratorsPanel.load('123');
+            await expect(window.collaboratorsPanel.load('123', null)).resolves.toBeUndefined();
+        });
+
+        it('renders into a container that is not attached to the document (regression 5wcu)', async () => {
+            window.apiClient.getCollaborators.mockResolvedValue(MOCK_DATA);
+            const detached = document.createElement('div');
+            detached.textContent = 'Loading...';
+
+            await window.collaboratorsPanel.load('123', detached);
+
+            expect(detached.querySelectorAll('.collaborator-item').length).toBe(2);
+            expect(detached.textContent).not.toContain('Loading...');
         });
     });
 });

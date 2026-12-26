@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadScript, loadScriptDirect } from './helpers.js';
+
+const INDEX_HTML = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'static', 'index.html');
 
 /**
  * Create full DOM required for TimelineScrubber.
@@ -61,7 +66,8 @@ function setupAppDOM() {
         // App
         'searchInput', 'searchTypeBtn', 'searchBtn',
         'autocompleteDropdown', 'timelineToggleBtn',
-        'graphContainer', 'graphSvg', 'graphPlaceholder', 'graphLoading',
+        'exploreGraphStage', 'graphContainer', 'graphSvg', 'graphPlaceholder', 'graphPlaceholderIcon',
+        'graphPlaceholderText', 'graphLoading',
         'trendsChart', 'trendsPlaceholder', 'trendsLoading', 'trendsAmbiguous',
         'infoPanel', 'infoPanelBody', 'infoPanelTitle',
         'closePanelBtn',
@@ -349,6 +355,7 @@ beforeAll(() => {
     loadScriptDirect('autocomplete.js');
     loadScriptDirect('graph-state.js');
     loadScriptDirect('graph-labels.js');
+    loadScriptDirect('graph-layout.js');
     loadScriptDirect('graph.js');
     loadScript('chart-theme.js');
     loadScriptDirect('trends.js');
@@ -1038,6 +1045,80 @@ describe('ExploreApp helper methods', () => {
         });
     });
 
+    describe("the empty graph's examples (gm-graph-explorer-vxdg)", () => {
+        // The examples as index.html ships them, in the placeholder the page opens on.
+        const shippedExamples = () => {
+            const page = new DOMParser().parseFromString(readFileSync(INDEX_HTML, 'utf8'), 'text/html');
+            const examples = page.getElementById('graphExamples');
+            expect(examples, 'index.html has no #graphExamples under the graph invitation').not.toBeNull();
+            expect(examples.closest('#graphPlaceholder')).not.toBeNull();
+            document.getElementById('graphPlaceholder').appendChild(document.importNode(examples, true));
+            return [...document.querySelectorAll('#graphExamples button')];
+        };
+
+        it('ships three searches and one that opens the Genre Atlas', () => {
+            const buttons = shippedExamples();
+            const searches = buttons.filter(b => b.dataset.exampleName);
+            expect(searches.map(b => [b.dataset.exampleType, b.dataset.exampleName])).toEqual([
+                ['artist', 'Kraftwerk'], ['genre', 'Electronic'], ['label', 'Warp Records'],
+            ]);
+            const atlas = buttons.filter(b => b.dataset.examplePane);
+            expect(atlas.map(b => b.dataset.examplePane)).toEqual(['genres']);
+            expect(atlas[0].textContent).toContain('Genre Atlas');
+        });
+
+        it.each([
+            ['Kraftwerk', 'artist'], ['Electronic', 'genre'], ['Warp Records', 'label'],
+        ])('runs the %s search as a %s, as if it had been typed', async (name, type) => {
+            const buttons = shippedExamples();
+            const app = new ExploreApp();
+            const push = vi.spyOn(history, 'pushState');
+            window.apiClient.explore.mockClear();
+
+            buttons.find(b => b.dataset.exampleName === name).click();
+            await vi.waitFor(() => expect(window.apiClient.explore).toHaveBeenCalled());
+
+            expect(window.apiClient.explore).toHaveBeenCalledWith(name, type, null);
+            expect(app.searchType).toBe(type);
+            expect(document.getElementById('searchInput').value).toBe(name);
+            expect(document.getElementById('searchTypeBtn').textContent.toLowerCase()).toBe(type);
+            // The search is in the address, as a typed one is, so a reload or a shared link keeps it.
+            expect(push).toHaveBeenCalledWith({ name, type }, '', `?${new URLSearchParams({ name, type })}`);
+            push.mockRestore();
+        });
+
+        it('opens the Genres pane, which opens on the Atlas', () => {
+            const buttons = shippedExamples();
+            window.genreTreeView = { load: vi.fn() };
+            const app = new ExploreApp();
+            window.apiClient.explore.mockClear();
+
+            buttons.find(b => b.dataset.examplePane).click();
+
+            expect(app.activePane).toBe('genres');
+            expect(window.genreTreeView.load).toHaveBeenCalled();
+            expect(window.apiClient.explore).not.toHaveBeenCalled();
+            delete window.genreTreeView;
+        });
+
+        it('does not leave a suggestion list open over the graph it draws', async () => {
+            const buttons = shippedExamples();
+            const app = new ExploreApp();
+            const suggest = vi.spyOn(app.autocomplete, '_search');
+            // Whatever the box held before, and a suggestion request still in flight for it.
+            document.getElementById('searchInput').value = 'Radio';
+            const stale = app.autocomplete._reqId;
+            document.getElementById('autocompleteDropdown').classList.add('show');
+
+            buttons.find(b => b.dataset.exampleName === 'Warp Records').click();
+            await vi.waitFor(() => expect(window.apiClient.explore).toHaveBeenCalledWith('Warp Records', 'label', null));
+
+            expect(suggest).not.toHaveBeenCalled();
+            expect(app.autocomplete._reqId).toBeGreaterThan(stale);
+            expect(document.getElementById('autocompleteDropdown').classList.contains('show')).toBe(false);
+        });
+    });
+
     describe('ExploreApp._bindEvents', () => {
         it('should bind pane switching via data-pane attribute', () => {
             // Add a nav link with data-pane
@@ -1230,7 +1311,7 @@ describe('ExploreApp helper methods', () => {
                 return heading?.textContent === 'Collaborators';
             });
             expect(collabSection).toBeDefined();
-            expect(window.collaboratorsPanel.load).toHaveBeenCalledWith('42');
+            expect(window.collaboratorsPanel.load).toHaveBeenCalledWith('42', collabSection.querySelector('#collaboratorsContainer'));
         });
     });
 
@@ -1743,6 +1824,39 @@ describe('ExploreApp helper methods', () => {
         });
     });
 
+    describe('ExploreApp Back/Forward (popstate)', () => {
+        it('reloads the entity in the address and search box without pushing history', async () => {
+            history.replaceState(null, '', '/');
+            const app = new ExploreApp();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            app.activePane = 'explore';
+            app._loadExplore = vi.fn().mockResolvedValue(undefined);
+            document.getElementById('searchInput').value = 'The Placeholder Band';
+            const pushStateSpy = vi.spyOn(history, 'pushState');
+
+            history.replaceState(null, '', '?name=Radiohead&type=artist');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(app._loadExplore).toHaveBeenCalledWith('Radiohead', 'artist', null);
+            expect(document.getElementById('searchInput').value).toBe('Radiohead');
+            expect(app.currentQuery).toBe('Radiohead');
+            expect(pushStateSpy).not.toHaveBeenCalled();
+            pushStateSpy.mockRestore();
+            app.lifecycle.destroy();
+        });
+
+        it('stops listening once destroyed', async () => {
+            history.replaceState(null, '', '/');
+            const app = new ExploreApp();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const restore = vi.spyOn(app, '_restoreFromUrl').mockResolvedValue(undefined);
+            app.lifecycle.destroy();
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            expect(restore).not.toHaveBeenCalled();
+        });
+    });
+
     describe('ExploreApp._loadTrends', () => {
         beforeEach(() => {
             // See the matching comment in the _loadExplore describe block:
@@ -1874,6 +1988,8 @@ describe('ExploreApp helper methods', () => {
             expect(buttons.strata.getAttribute('aria-pressed')).toBe('true');
             expect(buttons.graph.getAttribute('aria-pressed')).toBe('false');
             expect(document.getElementById('graphContainer').classList.contains('hidden')).toBe(true);
+            // The graph's row gives way, so strata has the pane's height to itself.
+            expect(document.getElementById('exploreGraphStage').classList.contains('hidden')).toBe(true);
             expect(document.getElementById('infoPanel').classList.contains('open')).toBe(false);
             expect(document.getElementById('infoPanel').classList.contains('hidden')).toBe(true);
             expect(app.strata.setBeforeYear).toHaveBeenCalledWith(1999);
@@ -1903,6 +2019,7 @@ describe('ExploreApp helper methods', () => {
             expect(app.exploreView).toBe('graph');
             expect(app.strata.hide).toHaveBeenCalled();
             expect(document.getElementById('graphContainer').classList.contains('hidden')).toBe(false);
+            expect(document.getElementById('exploreGraphStage').classList.contains('hidden')).toBe(false);
             expect(document.getElementById('infoPanel').classList.contains('hidden')).toBe(false);
             // The graph catches up with a year scrubbed while strata had the pane.
             expect(app.graph.setBeforeYear).toHaveBeenCalledWith(1999);
@@ -2410,7 +2527,8 @@ describe('ExploreApp helper methods', () => {
             app.graph.onExpandsComplete = null;
             app.graph.nodes = [];
 
-            await app._loadExplore('Radiohead', 'artist');
+            // It says it drew the graph: the Ask pill's seed_graph adds the other entities only then.
+            await expect(app._loadExplore('Radiohead', 'artist')).resolves.toBe(true);
 
             expect(window.apiClient.explore).toHaveBeenCalledWith('Radiohead', 'artist', null);
             expect(app.graph.setExploreData).toHaveBeenCalledWith(exploreData);
@@ -2445,6 +2563,101 @@ describe('ExploreApp helper methods', () => {
             await app._loadExplore('Unknown', 'artist');
 
             expect(app.graph.setExploreData).not.toHaveBeenCalled();
+        });
+
+        describe('says why a search drew nothing, in the placeholder slot', () => {
+            const placeholderText = () => document.getElementById('graphPlaceholderText').textContent;
+            const placeholderShown = () => !document.getElementById('graphPlaceholder').classList.contains('hidden');
+
+            it('names the missing artist on a 404, and clears the graph that was up', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 404 });
+                const app = new ExploreApp();
+                app.graph.setExploreData = vi.fn();
+                app.graph.nodes = [{ name: 'Radiohead', type: 'artist' }];
+                document.getElementById('graphPlaceholder').classList.add('hidden');
+
+                await app._loadExplore('Radiohed', 'artist');
+
+                expect(app.graph.setExploreData).not.toHaveBeenCalled();
+                expect(app.graph.nodes).toEqual([]);
+                expect(placeholderShown()).toBe(true);
+                expect(placeholderText()).toContain('No artist named "Radiohed"');
+                expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('search_off');
+                expect(document.getElementById('graphLoading').classList.contains('active')).toBe(false);
+            });
+
+            it('uses the searched type in the not-found sentence', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 404 });
+                const app = new ExploreApp();
+
+                await app._loadExplore('Blue Nite', 'label');
+
+                expect(placeholderText()).toContain('No label named "Blue Nite"');
+            });
+
+            it.each([500, 502, 503, 504])('says the catalog cannot be reached on a %i', async (status) => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status });
+                const app = new ExploreApp();
+
+                await app._loadExplore('Radiohead', 'artist');
+
+                expect(placeholderShown()).toBe(true);
+                expect(placeholderText()).toContain('GrooveMap cannot reach its catalog right now');
+                expect(document.getElementById('graphPlaceholderIcon').textContent).toBe('cloud_off');
+            });
+
+            it('says the catalog cannot be reached when the request gets no answer at all', async () => {
+                window.apiClient.explore.mockRejectedValue(new TypeError('Failed to fetch'));
+                const app = new ExploreApp();
+
+                // It resolves, saying it drew nothing, rather than throwing.
+                await expect(app._loadExplore('Radiohead', 'artist')).resolves.toBe(false);
+
+                expect(placeholderText()).toContain('GrooveMap cannot reach its catalog right now');
+                expect(document.getElementById('graphLoading').classList.contains('active')).toBe(false);
+            });
+
+            it('names the status for any other error', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 422 });
+                const app = new ExploreApp();
+
+                await app._loadExplore('Radiohead', 'artist');
+
+                expect(placeholderText()).toBe('GrooveMap could not explore "Radiohead" (error 422).');
+            });
+
+            it('un-centers the artist, so strata does not keep drawing the previous one', async () => {
+                window.apiClient.explore.mockResolvedValue({ failed: true, status: 404 });
+                const app = new ExploreApp();
+                app.strata = { setArtist: vi.fn() };
+                app.currentArtist = { id: '42', name: 'Radiohead' };
+
+                await app._loadExplore('Radiohed', 'artist');
+
+                expect(app.currentArtist).toBeNull();
+                expect(app.strata.setArtist).toHaveBeenLastCalledWith(null);
+            });
+
+            it('ignores a failure that resolves after a newer search', async () => {
+                let resolveA;
+                window.apiClient.explore
+                    .mockReturnValueOnce(new Promise((resolve) => { resolveA = resolve; }))
+                    .mockResolvedValueOnce({ center: { id: 'B', type: 'artist' }, categories: [] });
+                window.authManager.isLoggedIn.mockReturnValue(false);
+                window.apiClient.getYearRange.mockResolvedValue({ min_year: null, max_year: null });
+                const app = new ExploreApp();
+                app.graph.setExploreData = vi.fn();
+                app.graph._pendingExpands = 0;
+                app.graph.nodes = [];
+
+                const loadA = app._loadExplore('A', 'artist');
+                await app._loadExplore('B', 'artist');
+                const showMessage = vi.spyOn(app.graph, 'showMessage');
+                resolveA({ failed: true, status: 404 });
+                await loadA;
+
+                expect(showMessage).not.toHaveBeenCalled();
+            });
         });
 
         it('should show loading class during API call', async () => {
@@ -2507,9 +2720,29 @@ describe('ExploreApp helper methods', () => {
             app.graph.setExploreData.mockClear();
 
             resolveA(dataA);
-            await loadA;
+            // The stale load says it drew nothing, so nothing is added to B's graph on A's behalf.
+            await expect(loadA).resolves.toBe(false);
+            await expect(loadB).resolves.toBe(true);
 
             expect(app.graph.setExploreData).not.toHaveBeenCalled();
+        });
+        it('says it drew nothing when a newer explore replaces its graph while the timeline loads (gm-graph-explorer-wxdx)', async () => {
+            window.apiClient.explore.mockResolvedValue({ center: { id: 'A', type: 'artist' }, categories: [] });
+            window.authManager.isLoggedIn.mockReturnValue(false);
+            const app = new ExploreApp();
+            app.graph.setExploreData = vi.fn();
+            app.graph._pendingExpands = 0;
+            app.graph.nodes = [];
+            let timelineLoaded;
+            app.timeline.init = vi.fn(() => new Promise((resolve) => { timelineLoaded = resolve; }));
+
+            const loadA = app._loadExplore('A', 'artist');
+            await vi.waitFor(() => expect(app.timeline.init).toHaveBeenCalled());
+            app._exploreRequestId += 1; // a newer explore started
+            timelineLoaded();
+
+            // So an Ask answer adds its other entities to no graph but the one it drew.
+            await expect(loadA).resolves.toBe(false);
         });
     });
 

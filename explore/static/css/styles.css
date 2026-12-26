@@ -188,6 +188,16 @@
 }
 
 
+/* Graph nodes are keyboard-focusable SVG groups: ring the shape, not the group's box. */
+.graph-node:focus { outline: none; }
+.graph-node:focus-visible > circle,
+.graph-node:focus-visible > rect {
+    stroke: var(--cyan-500);
+    stroke-width: 4px;
+    stroke-dasharray: none;
+}
+
+
 /* Header mark swaps with the theme: icon-dark.svg in dark, icon-light.svg in light */
 .app-logo-img {
     width: 32px;
@@ -257,10 +267,12 @@
 }
 
 /* Top bar: 3-column grid so brand | search | utils stay vertically aligned
-   regardless of how tall the optional NLQ extras row beneath search becomes. */
+   regardless of how tall the optional NLQ extras row beneath search becomes. The search column may
+   shrink to nothing (minmax(0, 1fr)): a column sized by its contents would let the search push the
+   utilities past the right edge of a narrow screen. */
 .navbar-top {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
     align-items: center;
     column-gap: 1rem;
@@ -289,13 +301,15 @@
     text-decoration: none;
 }
 
-/* Search — centered in column 2 of the navbar grid */
+/* Search — centered in column 2 of the navbar grid, up to 400 px wide and narrower when the row
+   has less room. */
 .navbar-search {
     grid-column: 2;
     grid-row: 1;
     justify-self: center;
     width: 100%;
-    max-width: 520px;
+    max-width: 400px;
+    min-width: 0;
 }
 
 /* Optional NLQ extras row (Search/Ask toggle + Ask panel) — sits below the
@@ -439,6 +453,39 @@
     font-size: 16px;
 }
 
+/* Below 640 px the brand, a usable search and the utilities do not fit on one row: a portrait phone
+   laid the page out 524 px wide and put the search button, theme toggle and Login off screen. The
+   logo stays and the wordmark goes; the search takes a full-width row of its own; the utilities
+   keep the right of the first row, and a long account email is cut short rather than pushing them
+   off it. */
+@media (max-width: 639.98px) {
+    .navbar-top {
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 0.5rem;
+    }
+
+    .navbar-title {
+        display: none;
+    }
+
+    .navbar-utils {
+        grid-column: 2;
+        justify-content: flex-end;
+        min-width: 0;
+    }
+
+    .navbar-auth,
+    #userDropdown {
+        min-width: 0;
+    }
+
+    .navbar-search {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        max-width: none;
+    }
+}
+
 /* Material Symbols sizing helpers */
 .material-symbols-outlined.icon-2x { font-size: 2rem; }
 .material-symbols-outlined.icon-3x { font-size: 3rem; }
@@ -451,7 +498,6 @@
 /* Search container */
 .search-container {
     position: relative;
-    width: 400px;
 }
 
 .search-container > .flex {
@@ -465,6 +511,8 @@
 }
 
 #searchInput {
+    /* A text input will not shrink below its intrinsic width in a flex row unless told to. */
+    min-width: 0;
     background-color: var(--card-bg);
     border-color: var(--border-color);
     color: var(--text-high);
@@ -523,6 +571,13 @@
     font-weight: 500;
 }
 
+/* No suggestion to list: nothing matched, or the catalog could not be asked (autocomplete.js) */
+.autocomplete-empty {
+    padding: 10px 14px;
+    color: var(--text-mid);
+    cursor: default;
+}
+
 .autocomplete-item .score {
     color: var(--text-mid);
     font-size: 12px;
@@ -536,17 +591,32 @@
     min-height: 0;
 }
 
+/* The Ask pill is docked at the right end of this row (nlq-pill.css), so the row keeps
+   --nlq-dock-width free on the right and is tall enough to hold the collapsed pill. */
 .legal-footer {
+    --nlq-dock-width: 12.5rem;
+    min-height: 2.75rem;
+    box-sizing: border-box;
+    padding-right: calc(1rem + var(--nlq-dock-width));
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: 0.5rem 1rem;
-    padding: 0.4rem 1rem;
+    padding-block: 0.4rem;
+    padding-left: 1rem;
     border-top: 1px solid var(--border-color);
     background: var(--bg-deep);
     color: var(--text-dim);
     font-size: 0.75rem;
+}
+
+/* On a phone the links take the whole row, so the pill gets a row of its own under them. */
+@media (max-width: 639px) {
+    .legal-footer {
+        --nlq-dock-width: 0rem;
+        padding-bottom: 3.1rem;
+    }
 }
 
 .legal-footer a {
@@ -569,9 +639,23 @@
     flex-direction: column;
 }
 
+/* The graph and its details panel share what the Explore pane leaves below the view toggle and the
+   timeline, as a row. The pane itself is a column, so a panel placed in it went under the graph and,
+   even closed, took its full height from it. From 768 px the panel is a column on the graph's right
+   and the graph narrows when it opens; under 768 px it is a sheet over the bottom of the graph. */
+.explore-graph-stage {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+}
+
 /* Graph container */
 .graph-container {
     flex: 1;
+    min-width: 0;
     position: relative;
     overflow: hidden;
 }
@@ -594,6 +678,105 @@
 .graph-placeholder.hidden,
 .trends-placeholder.hidden {
     display: none;
+}
+
+/* The empty graph's examples (#graphExamples): a search each, and the Genre Atlas. The invitation
+   is centred on the graph, so it is as wide as the graph allows and the chips wrap under it. */
+.graph-placeholder {
+    width: min(560px, calc(100% - 32px));
+}
+
+.graph-examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 16px;
+}
+
+.graph-examples.hidden {
+    display: none;
+}
+
+.graph-example-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 14px;
+    font-size: 0.875rem;
+    border-radius: 18px;
+    border: 1px solid var(--border-color);
+    background-color: var(--glass-bg);
+    color: var(--text-high);
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.graph-example-chip .material-symbols-outlined {
+    font-size: 18px;
+    color: var(--text-mid);
+}
+
+.graph-example-chip:hover {
+    border-color: var(--blue-accent);
+}
+
+.graph-example-atlas {
+    border-color: var(--blue-accent);
+}
+
+.graph-example-atlas:hover {
+    background-color: var(--blue-accent);
+    color: var(--on-accent);
+}
+
+.graph-example-atlas:hover .material-symbols-outlined {
+    color: inherit;
+}
+
+/* Under 768 px the column of graph controls (56 px from the right edge) would cover a centred
+   invitation, so it sits in the room left of them, with smaller chips and no big icon. */
+@media (max-width: 767.98px) {
+    .graph-placeholder {
+        left: 12px;
+        right: 68px;
+        width: auto;
+        transform: translateY(-50%);
+    }
+
+    #graphPlaceholderIcon {
+        display: none;
+    }
+
+    .graph-examples {
+        margin-top: 10px;
+        gap: 6px;
+    }
+
+    .graph-example-chip {
+        min-height: 32px;
+        padding: 4px 10px;
+        font-size: 0.8125rem;
+    }
+}
+
+/* A landscape phone leaves the graph about 200 px of height: drop the big icon so the sentence and
+   the examples fit. */
+@media (max-height: 500px) {
+    #graphPlaceholderIcon {
+        display: none;
+    }
+
+    .graph-examples {
+        margin-top: 8px;
+        gap: 6px;
+    }
+
+    .graph-example-chip {
+        min-height: 32px;
+        padding: 4px 12px;
+    }
 }
 
 /* Several labels share a searched name: pick one by id (app._showAmbiguousLabel) */
@@ -744,6 +927,27 @@ select option {
     margin-bottom: 0;
 }
 
+/* A landscape phone leaves the graph about 200 px of height. A column of six 36 px controls would run
+   off its bottom, so they line up along its top, and the legend tightens. */
+@media (max-height: 500px) {
+    .graph-controls {
+        top: 10px;
+        right: 10px;
+        flex-direction: row;
+    }
+
+    .graph-legend {
+        bottom: 10px;
+        left: 10px;
+        padding: 6px 10px;
+        font-size: 12px;
+    }
+
+    .legend-item {
+        margin-bottom: 2px;
+    }
+}
+
 .legend-dot {
     width: 12px;
     height: 12px;
@@ -755,29 +959,74 @@ select option {
     border-radius: 3px;
 }
 
-/* Info panel */
+/* Info panel: a column on the graph's right (see .explore-graph-stage). Closed, it has no width and
+   no border, and is hidden once it has slid shut, so it neither draws a line beside the graph nor
+   keeps its buttons in the tab order. */
 .info-panel {
     width: 0;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     background-color: var(--card-bg);
-    border-left: 1px solid var(--border-color);
-    transition: width 0.3s ease;
-    flex-shrink: 0;
+    border-left: 0 solid var(--border-color);
+    visibility: hidden;
+    transition: width 0.3s ease, border-left-width 0s linear 0.3s, visibility 0s linear 0.3s;
 }
 
 .info-panel.open {
     width: 350px;
+    border-left-width: 1px;
+    visibility: visible;
+    transition: width 0.3s ease;
+}
+
+/* Under 768 px a 350 px column would leave the graph a sliver, so the panel is a sheet that slides up
+   over the bottom of the graph instead, inside the pane and above the footer. */
+@media (max-width: 767.98px) {
+    .info-panel {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 20;
+        width: auto;
+        max-height: 65%;
+        border-left: 0;
+        border-top: 1px solid var(--border-color);
+        border-radius: 12px 12px 0 0;
+        box-shadow: 0 -8px 24px rgb(0 0 0 / 35%);
+        transform: translateY(100%);
+        transition: transform 0.3s ease, visibility 0s linear 0.3s;
+    }
+
+    .info-panel.open {
+        width: auto;
+        border-left-width: 0;
+        transform: translateY(0);
+        transition: transform 0.3s ease;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .info-panel,
+    .info-panel.open {
+        transition: none;
+    }
 }
 
 .info-panel-header {
     display: flex;
+    flex-shrink: 0;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 16px;
     border-bottom: 1px solid var(--border-color);
 }
 
 .info-panel-header h5 {
+    min-width: 0;
     margin: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -785,9 +1034,10 @@ select option {
 }
 
 .info-panel-body {
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 16px;
     overflow-y: auto;
-    height: calc(100% - 60px);
 }
 
 .detail-section {
@@ -959,6 +1209,18 @@ select option {
     stroke-opacity: 0.6;
 }
 
+/* Nodes and links the Ask pill highlighted (highlight_path). CSS outranks the SVG attributes. */
+.node-highlighted circle {
+    stroke: var(--blue-accent);
+    stroke-width: 4px;
+}
+
+.link.link-highlighted {
+    stroke: var(--blue-accent);
+    stroke-opacity: 1;
+    stroke-width: 3px;
+}
+
 /* Share toast notification */
 .share-toast {
     display: none;
@@ -988,17 +1250,6 @@ select option {
     15%  { opacity: 1; transform: translateX(-50%) translateY(0); }
     75%  { opacity: 1; }
     100% { opacity: 0; }
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-    .search-container {
-        width: 250px;
-    }
-
-    .info-panel.open {
-        width: 280px;
-    }
 }
 
 /* ============================================================
@@ -2485,6 +2736,12 @@ select option {
     border: 1px solid var(--border-color);
     border-radius: 8px;
     padding: 16px;
+}
+
+/* The tile the Ask pill opened (open_insight_tile). */
+.insights-tile-focused {
+    outline: 2px solid var(--blue-accent);
+    outline-offset: 2px;
 }
 
 .insights-section-title {

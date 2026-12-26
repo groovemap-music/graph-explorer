@@ -26,14 +26,17 @@
  * `style-src 'self'` policy the renderer holds still holds here.
  */
 
-import { StrataRenderer } from './strata-renderer.js';
 import { adaptStrataPayload, layoutStrata } from './strata-layout.js';
 import { COLLECTOR_STATES, CollectorAction, canPerform, hasOwn, hasWant, stateFromFlags, stateLabel } from './strata-collector.js';
 import { BLOCKED_REASON, blockedReason, displayLabel } from './strata-scene.js';
 import { StrataTable, buildTableRows } from './strata-table.js';
 
-// The blocked-pressing words live with the scene logic so the table can use them without this
-// module, which imports the renderer.
+// The blocked-pressing words live with the scene logic so the table can use them without the
+// renderer. The renderer, and with it three.js (about 2 MB), is imported the first time the 3D view
+// is shown, so a visitor who never opens Strata does not download it.
+let rendererModule = null;
+const loadRendererModule = () => import('./strata-renderer.js').then((module) => (rendererModule = module));
+
 export { BLOCKED_REASON, blockedReason };
 
 /** The route's default budget, the one the view draws legibly (gm-design-on0x Recommendation 2). */
@@ -415,7 +418,7 @@ export class StrataExplore {
         doc = globalThis.document,
         api = globalThis.apiClient,
         auth = globalThis.authManager,
-        createRenderer = (stage) => new StrataRenderer(stage),
+        createRenderer = null,
         now = () => Date.now(),
         onToggleTimeline = null,
         observeTheme = true,
@@ -570,8 +573,23 @@ export class StrataExplore {
 
     startRenderer() {
         if (!this.renderer && !this.rendererError && this.ui.stage) {
+            if (!this.createRenderer && !rendererModule) {
+                this.rendererLoading ??= loadRendererModule().then(
+                    () => {
+                        this.rendererLoading = null;
+                        if (this.active && this.mode === 'strata') this.startRenderer();
+                    },
+                    (error) => {
+                        // The module did not load: the same outcome as no WebGL, and the table still works.
+                        this.rendererLoading = null;
+                        this.rendererError = error;
+                        this.paintMessage();
+                    },
+                );
+                return;
+            }
             try {
-                this.renderer = this.createRenderer(this.ui.stage);
+                this.renderer = (this.createRenderer || ((stage) => new rendererModule.StrataRenderer(stage)))(this.ui.stage);
             } catch (error) {
                 // No WebGL context. The view still loads, so the summary, the panel, and the
                 // route's own answers (a 422, a 504) are shown, and the message points to the table.

@@ -2,6 +2,7 @@
 """GrooveMap's public graph exploration web application and Catalog API proxy."""
 
 import asyncio
+import html
 import os
 import time
 from collections.abc import AsyncGenerator  # noqa: TC003  # Required for runtime annotation evaluation.
@@ -26,7 +27,8 @@ from common import (
 )
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from explore import __version__
@@ -35,12 +37,18 @@ from explore.proxy_transport import (
     PROXY_TIMEOUT_SECONDS,
     STREAMING_CONTENT_TYPE_PREFIX,
     STREAMING_PATHS,
+    RequestBodyTooLargeError,
     build_upstream_request,
+    has_dot_segment,
     is_streaming_path,
+    is_within_upstream_api,
     proxy_timeout,
     response_headers,
 )
+from explore.route_contract import RouteContract
 from explore.runtime_config import RuntimeConfig
+from explore.security_headers import SecurityHeadersMiddleware
+from explore.static_cache import StaticCacheMiddleware
 
 
 logger = structlog.get_logger(__name__)
@@ -62,6 +70,9 @@ STARTUP_BANNER = r"""
 _runtime_config = RuntimeConfig.from_environment()
 _cors_origins = list(_runtime_config.cors_origins) if _runtime_config.cors_origins else None
 _api_base_url = _runtime_config.api_base_url
+# Loaded at import, so a build that ships without the contract fails to start instead of serving
+# an open proxy. The route answers 404 for every method and path pair the contract does not list.
+_route_contract = RouteContract.load()
 
 
 # Domain metric: the full duration of an /api/* proxy request, including the complete SSE
@@ -148,9 +159,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     logger.info("🚀 Starting GrooveMap graph-explorer")
 
     # Start health server on separate port
-    health_server = HealthServer(8007, get_health_data)
+    # HEALTH_PORT defaults to the port the image's HEALTHCHECK probes. The E2E sessions run side by
+    # side on one host and set it to 0 (any free port) so they do not fight over 8007.
+    health_server = HealthServer(int(os.getenv("HEALTH_PORT", "8007")), get_health_data)
     health_server.start_background()
-    logger.info("🏥 Health server started on port 8007")
+    logger.info("🏥 Health server started", port=health_server.server_address[1])
 
     # Initialize HTTP client during startup to avoid lazy-init race condition
     global _http_client
@@ -181,7 +194,12 @@ app = FastAPI(
     version=__version__,
     default_response_class=JSONResponse,
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
+
+_STATIC_DIR = Path(__file__).parent / "static"
 
 app.add_middleware(
     CORSMiddleware,
@@ -190,6 +208,12 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
+# Compress what compresses (the vendored scripts, CSS, HTML, JSON). Below the minimum a response is
+# sent as it is, and event streams are never compressed, so the NLQ stream still flushes per event.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(StaticCacheMiddleware)
+# Added last so it is outermost: CORS preflights and error responses carry the headers too.
+app.add_middleware(SecurityHeadersMiddleware, static_dir=_STATIC_DIR)
 
 
 @app.get("/health")
@@ -198,11 +222,13 @@ async def health_check() -> JSONResponse:
     return JSONResponse(content=get_health_data())
 
 
-# x-forwarded-for/-proto are stripped from the inbound request before forwarding:
+# x-forwarded-*, forwarded, x-real-ip, cf-connecting-ip, true-client-ip and the other
+# client-identity headers are stripped from the inbound request before forwarding:
 # graph-explorer is the public edge, so any value a client sent for these is untrusted and
 # must not be passed through verbatim (that would let an attacker spoof their
 # apparent IP to the API and defeat per-IP rate limiting downstream). explore sets
-# its own trustworthy values below, from what it actually observed as the peer.
+# its own x-forwarded-for/-proto from the peer Uvicorn resolved. Behind a reverse proxy
+# that peer is the proxy unless FORWARDED_ALLOW_IPS names it (see _uvicorn_options).
 _PROXY_SKIP_HEADERS = PROXY_SKIP_HEADERS
 
 # Content-Type prefix used by sse_starlette's EventSourceResponse (see
@@ -248,7 +274,17 @@ def _proxy_timeout(path: str) -> httpx.Timeout:
     return proxy_timeout(path)
 
 
-@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+def _not_found() -> JSONResponse:
+    """The same 404 FastAPI gives an unmatched route, so a refused path reveals nothing more."""
+    return JSONResponse(content={"detail": "Not Found"}, status_code=404)
+
+
+# Every method reaches the handler, so a pair the contract does not declare gets the same 404 as
+# an unknown path rather than a 405 that would confirm the path exists.
+PROXY_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
+
+
+@app.api_route("/api/{path:path}", methods=PROXY_METHODS)
 async def proxy_api(path: str, request: Request) -> Response:
     """Proxy /api/* requests to the API service.
 
@@ -263,8 +299,27 @@ async def proxy_api(path: str, request: Request) -> Response:
     disabled; every other response is still read fully and returned as before.
     """
     start = time.perf_counter()
+    # The route sees the decoded path, so `/api/%2e%2e/metrics` arrives as `../metrics` and
+    # httpx would collapse `/api/../metrics` to the upstream's `/metrics`. Anything with a dot
+    # segment is not a Catalog API path: answer as an unknown route would, and never send it.
+    if has_dot_segment(path):
+        logger.warning("⚠️ Proxy refused a dot-segment path", path=path)
+        return _not_found()
+    # Only the operations the promoted catalog-api contract declares are forwarded; the rest of
+    # the upstream `/api/` tree (admin, internal, methods the browser never sends) is not public.
+    if not _route_contract.allows(request.method, path):
+        logger.info("🚫 Proxy refused an operation outside the Catalog API contract", method=request.method, path=path)
+        return _not_found()
     client = _get_http_client()
-    req = await build_upstream_request(client, path, request)
+    try:
+        req = await build_upstream_request(client, path, request)
+    except RequestBodyTooLargeError:
+        logger.warning("⚠️ Proxy refused an oversized request body", path=path)
+        return JSONResponse(content={"error": "Request body too large"}, status_code=413)
+    # Backstop: whatever the path check missed, never send a request outside the upstream `/api/`.
+    if not is_within_upstream_api(client, req):
+        logger.warning("⚠️ Proxy refused a path outside the upstream API", path=path, upstream_path=req.url.path)
+        return _not_found()
 
     try:
         if _is_streaming_path(path):
@@ -327,8 +382,42 @@ async def proxy_api(path: str, request: Request) -> Response:
     return Response(content=proxied.content, status_code=proxied.status_code, headers=headers)
 
 
+PUBLIC_URL_PLACEHOLDER = "__PUBLIC_URL__"
+
+
+def render_index(static_dir: Path, public_url: str) -> str:
+    """index.html with the absolute public origin filled into its link-preview tags."""
+    page = (static_dir / "index.html").read_text(encoding="utf-8")
+    return page.replace(PUBLIC_URL_PLACEHOLDER, html.escape(public_url, quote=True))
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/index.html", include_in_schema=False)
+async def index_page() -> HTMLResponse:
+    """The page, templated so shared links unfurl with an absolute origin from configuration."""
+    return HTMLResponse(render_index(_STATIC_DIR, _runtime_config.public_url))
+
+
 # Serve UI — must be mounted after all API routes so /health and /api/* take priority
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
+app.mount("/", StaticFiles(directory=_STATIC_DIR, html=True), name="static")
+
+
+def _uvicorn_options() -> dict[str, Any]:
+    """The arguments `main` passes to `uvicorn.run`.
+
+    `proxy_headers` and `forwarded_allow_ips` are deliberately left at Uvicorn's defaults: Uvicorn
+    then reads FORWARDED_ALLOW_IPS from the environment (default `127.0.0.1`) and, for a request
+    whose peer is listed there, takes the client address and scheme from x-forwarded-for and
+    x-forwarded-proto. Without that, every visitor behind Traefik or Caddy is the proxy's address,
+    and that is the address the Catalog API proxy forwards as x-forwarded-for.
+    """
+    return {
+        "app": "explore.explore:app",
+        "host": "0.0.0.0",  # noqa: S104  # nosec B104
+        "port": 8006,
+        "reload": False,
+        "log_level": os.getenv("LOG_LEVEL", "INFO").lower(),
+    }
 
 
 def main() -> None:  # pragma: no cover
@@ -340,13 +429,7 @@ def main() -> None:  # pragma: no cover
     instrument_fastapi_app(app)
     print(STARTUP_BANNER)
     try:
-        uvicorn.run(
-            "explore.explore:app",
-            host="0.0.0.0",  # noqa: S104  # nosec B104
-            port=8006,
-            reload=False,
-            log_level=os.getenv("LOG_LEVEL", "INFO").lower(),
-        )
+        uvicorn.run(**_uvicorn_options())
     finally:
         shutdown_telemetry()
 

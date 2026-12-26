@@ -1752,4 +1752,18 @@ describe('CreditsPanel', () => {
             );
         });
     });
+
+    describe('showPerson (the Ask pill\'s show_credits, gm-graph-explorer-nufl)', () => {
+        it('loads that person as picking them from the search does', () => {
+            const select = vi.spyOn(window.creditsPanel, '_selectPerson').mockResolvedValue(undefined);
+            window.creditsPanel.showPerson('Conny Plank');
+            expect(select).toHaveBeenCalledWith('Conny Plank');
+        });
+
+        it('makes them the current person, so opening the pane does not load the leaderboard instead', () => {
+            window.creditsPanel.showPerson('Conny Plank');
+            expect(window.creditsPanel._currentPerson).toBe('Conny Plank');
+            expect(document.getElementById('creditsSearchInput').value).toBe('Conny Plank');
+        });
+    });
 });

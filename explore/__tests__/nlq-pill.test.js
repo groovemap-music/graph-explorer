@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent } from '@testing-library/dom';
 import { NlqPill } from '../static/js/nlq-pill.js';
 
@@ -179,14 +179,15 @@ describe('NlqPill state machine', () => {
         pill.setAnswer({
             summary: '**Kraftwerk** is a pioneering German band.',
             entities: [{ name: 'Kraftwerk', type: 'artist' }],
-            appliedActions: ['switch_pane'],
+            appliedActions: [{ type: 'switch_pane', pane: 'insights' }],
             skipped: 0,
         });
         expect(pill.state).toBe('answered');
         const answer = document.querySelector('[data-testid="nlq-pill-answer"]');
         expect(answer).not.toBeNull();
         expect(answer.querySelector('strong')).not.toBeNull();
-        expect(answer.textContent).toContain('switch_pane');
+        expect(answer.textContent).toContain('Opened Insights');
+        expect(answer.textContent).not.toContain('switch_pane');
         // Input still available for follow-ups.
         expect(document.querySelector('[data-testid="nlq-pill-input"]')).not.toBeNull();
     });
@@ -330,5 +331,110 @@ describe('NlqPill state machine', () => {
         pill.setAnswer({ summary: 'x', entities: [], appliedActions: [], skipped: 0 });
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(pill.state).toBe('collapsed');
+    });
+
+    it('lists an action that failed with its reason, beside the ones applied (gm-graph-explorer-nufl)', () => {
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        pill.expand();
+        pill.setAnswer({
+            summary: 'x',
+            appliedActions: ['switch_pane'],
+            skipped: 1,
+            failed: [{ type: 'filter_graph', reason: 'the graph can be filtered by year only, not by genre' }],
+        });
+        const log = document.querySelector('.nlq-action-log').textContent;
+        expect(log).toBe('✓ Switched view • ✗ Could not filter the graph (the graph can be filtered by year only, not by genre)');
+    });
+
+    it('shows follow-up chips for the answer they came with, and not for the next one', () => {
+        const onSubmit = vi.fn();
+        const pill = new NlqPill({ mountId: 'nlqPillMount', onSubmit });
+        pill.mount();
+        pill.setLoading();
+        pill.setFollowups(['First?', '  ', 'Second?', 'Third?', 'Fourth?']);
+        pill.setAnswer({ summary: 'x', appliedActions: ['suggest_followups'] });
+
+        const chips = [...document.querySelectorAll('[data-testid="nlq-followup-chip"]')];
+        expect(chips.map((c) => c.textContent)).toEqual(['First?', 'Second?', 'Third?']);
+        chips[1].click();
+        expect(onSubmit).toHaveBeenCalledWith('Second?');
+
+        pill.setLoading();
+        pill.setAnswer({ summary: 'y' });
+        expect(document.querySelectorAll('[data-testid="nlq-followup-chip"]')).toHaveLength(0);
+    });
+});
+
+// A fixed element is placed against the layout viewport, which on a phone can be bigger than what
+// is on screen (pinch zoom, the on-screen keyboard, a page laid out wider than the screen). The
+// pill follows the visual viewport instead (gm-graph-explorer-uklb).
+describe('NlqPill follows the visual viewport', () => {
+    function fakeViewport(rect) {
+        const viewport = new EventTarget();
+        Object.assign(viewport, rect);
+        vi.stubGlobal('visualViewport', viewport);
+        return viewport;
+    }
+
+    function placement(root) {
+        const style = root.style;
+        return {
+            left: style.getPropertyValue('--nlq-viewport-left'),
+            top: style.getPropertyValue('--nlq-viewport-top'),
+            width: style.getPropertyValue('--nlq-viewport-width'),
+            height: style.getPropertyValue('--nlq-viewport-height'),
+        };
+    }
+
+    beforeEach(() => {
+        document.body.replaceChildren();
+        const mount = document.createElement('div');
+        mount.id = 'nlqPillMount';
+        document.body.appendChild(mount);
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('places the pill on the visual viewport when it mounts', () => {
+        fakeViewport({ offsetLeft: 0, offsetTop: 0, width: 390, height: 844 });
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        const root = document.querySelector('.nlq-pill-root');
+        expect(root.classList.contains('nlq-pill-root--visual')).toBe(true);
+        expect(placement(root)).toEqual({ left: '0px', top: '0px', width: '390px', height: '844px' });
+    });
+
+    it('moves with the visual viewport when the keyboard opens or the page is zoomed', () => {
+        const viewport = fakeViewport({ offsetLeft: 0, offsetTop: 0, width: 390, height: 844 });
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        const root = document.querySelector('.nlq-pill-root');
+
+        // The on-screen keyboard takes the bottom of the screen.
+        viewport.height = 508;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(placement(root)).toEqual({ left: '0px', top: '0px', width: '390px', height: '508px' });
+
+        // Zoomed in and panned: the visible part starts inside the page.
+        Object.assign(viewport, { offsetLeft: 120, offsetTop: 300, width: 195, height: 422 });
+        viewport.dispatchEvent(new Event('scroll'));
+        expect(placement(root)).toEqual({ left: '120px', top: '300px', width: '195px', height: '422px' });
+
+        // Re-rendering the pill keeps the placement.
+        pill.expand();
+        expect(root.classList.contains('nlq-pill-root--visual')).toBe(true);
+        expect(placement(root).top).toBe('300px');
+    });
+
+    it('keeps the plain fixed placement where there is no visual viewport API', () => {
+        vi.stubGlobal('visualViewport', undefined);
+        const pill = new NlqPill({ mountId: 'nlqPillMount' });
+        pill.mount();
+        const root = document.querySelector('.nlq-pill-root');
+        expect(root.classList.contains('nlq-pill-root--visual')).toBe(false);
+        expect(placement(root).top).toBe('');
     });
 });

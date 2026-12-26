@@ -1,13 +1,15 @@
-"""Graph Explorer never depends on upstream orjson itself.
+"""Graph Explorer ships no upstream orjson, directly or through groovemap-runtime.
 
-orjson up to and including 3.13.0 (the latest release as of 2026-12-14) is affected by
-PYSEC-2026-4403..4406. No first-party module needs a fast codec, so the direct dependency is
-gone and nothing replaces it: the app's own responses go through the standard library, and
-proxied catalog-api bodies are forwarded as the bytes received. Code that does come to need one
-must use meteorjson, Trail of Bits' fork with those defects fixed.
+orjson up to and including 3.13.0 (the latest release as of 2026-12-15) is affected by
+PYSEC-2026-4403..4406, and no fixed release exists. No first-party module needs a fast codec, so
+the direct orjson dependency is gone: the app's own responses go through the standard library, and
+proxied catalog-api bodies are forwarded as the bytes received. The project declares meteorjson,
+Trail of Bits' fork with those defects fixed, at its first patched release, so the codec the
+runtime pulls in can never resolve below it; code that comes to need a fast codec must use it.
 
-``groovemap-runtime`` 0.1.0 still depends on orjson, so ``uv.lock`` keeps a transitive copy
-until the runtime pin moves; these tests forbid only a direct dependency and first-party use.
+``groovemap-runtime`` renders structured logs with a fast codec. Its pin is at a
+``python-libraries`` revision that uses meteorjson, so ``uv.lock`` holds no orjson at all and
+``uv run pip-audit`` (the Python half of ``just audit``) passes without an ignore.
 """
 
 from __future__ import annotations
@@ -47,10 +49,17 @@ def test_project_does_not_declare_orjson() -> None:
     assert "orjson" not in names
 
 
-def test_lock_keeps_orjson_only_as_the_runtimes_dependency() -> None:
+def test_project_holds_meteorjson_at_the_patched_release() -> None:
+    declared = {_requirement_name(spec): spec for spec in _toml("pyproject.toml")["project"]["dependencies"]}
+
+    assert declared["meteorjson"] == "meteorjson>=3.13.0,<4"
+
+
+def test_lock_holds_no_orjson() -> None:
+    lock = _toml("uv.lock")["package"]
     dependents = {
         package["name"]
-        for package in _toml("uv.lock")["package"]
+        for package in lock
         for group in (
             package.get("dependencies", []),
             *package.get("optional-dependencies", {}).values(),
@@ -60,7 +69,14 @@ def test_lock_keeps_orjson_only_as_the_runtimes_dependency() -> None:
         if dependency["name"] == "orjson"
     }
 
-    assert dependents <= {"groovemap-runtime"}
+    assert dependents == set()
+    assert "orjson" not in {package["name"] for package in lock}
+
+
+def test_runtime_renders_logs_with_meteorjson() -> None:
+    runtime = next(package for package in _toml("uv.lock")["package"] if package["name"] == "groovemap-runtime")
+
+    assert "meteorjson" in {dependency["name"] for dependency in runtime["dependencies"]}
 
 
 def test_no_first_party_module_imports_orjson() -> None:
@@ -128,3 +144,27 @@ async def test_proxied_json_is_forwarded_byte_for_byte(monkeypatch: pytest.Monke
         response = await _get("/api/search")
 
     assert response.content == body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chunked", [False, True])
+async def test_proxy_refuses_an_oversized_request_body_without_calling_upstream(monkeypatch: pytest.MonkeyPatch, chunked: bool) -> None:
+    calls: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    big = b"x" * (2 * 1024 * 1024)
+
+    async def chunks():
+        for i in range(0, len(big), 65536):
+            yield big[i : i + 65536]
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://catalog") as upstream:
+        monkeypatch.setattr(service, "_http_client", upstream)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=service.app), base_url="http://explorer") as client:
+            response = await client.post("/api/auth/login", content=chunks() if chunked else big)
+
+    assert response.status_code == 413
+    assert calls == []

@@ -251,4 +251,46 @@ describe('TrendsChart', () => {
             expect(chart.hasComparison).toBe(false);
         });
     });
+
+    describe('year range (the Ask pill\'s set_trend_range, gm-graph-explorer-nufl)', () => {
+        const data = { name: 'Kraftwerk', type: 'artist', data: [{ year: 1970, count: 1 }, { year: 2003, count: 2 }] };
+
+        beforeEach(() => {
+            PlotlyMock.relayout = vi.fn();
+        });
+
+        it('moves a drawn chart to the range asked for', () => {
+            chart.render(data);
+            chart.setRange('1975', '1985');
+            expect(PlotlyMock.relayout).toHaveBeenCalledWith(chart.container, { 'xaxis.range': [1975, 1985] });
+            expect(chart.getRange()).toEqual({ from: 1975, to: 1985 });
+        });
+
+        it('opens the next chart on the range when none is drawn yet', () => {
+            chart.setRange('1975-01-01', '1985');
+            expect(PlotlyMock.relayout).not.toHaveBeenCalled();
+            chart.render(data);
+            const layout = PlotlyMock.newPlot.mock.calls[0][2];
+            expect(layout.xaxis.range).toEqual([1975, 1985]);
+        });
+
+        it('puts the ends in order', () => {
+            chart.setRange('1990', '1980');
+            expect(chart.getRange()).toEqual({ from: 1980, to: 1990 });
+        });
+
+        it('refuses something that is not a year, and keeps the range it had', () => {
+            chart.setRange('1980', '1990');
+            expect(() => chart.setRange('the eighties', '1990')).toThrow(/not a year/);
+            expect(chart.getRange()).toEqual({ from: 1980, to: 1990 });
+        });
+
+        it('clearRange fits the chart to its data again', () => {
+            chart.render(data);
+            chart.setRange('1975', '1985');
+            chart.clearRange();
+            expect(chart.getRange()).toBeNull();
+            expect(PlotlyMock.relayout).toHaveBeenLastCalledWith(chart.container, { 'xaxis.range': [1967, 2006] });
+        });
+    });
 });

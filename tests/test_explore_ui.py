@@ -356,11 +356,13 @@ class TestExploreSearchInteraction:
         expect(placeholder).to_be_hidden(timeout=5000)
 
     def test_graph_legend_visible(self, page: Page, test_server: str) -> None:
-        """Test that the graph legend is visible on the explore pane."""
-        page.goto(test_server, wait_until="domcontentloaded", timeout=30000)
+        """Test that the graph legend keys a drawn graph, and is not shown over an empty one."""
+        _goto_ready(page, test_server)
 
         legend = page.locator("#graphLegend")
-        expect(legend).to_be_visible(timeout=5000)
+        expect(legend).to_be_hidden()
+        page.evaluate("window.exploreApp._onSearch('Radiohead')")
+        expect(legend).to_be_visible(timeout=10000)
 
         # Check legend items
         legend_items = page.locator(".legend-item")

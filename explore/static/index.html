@@ -56,11 +56,19 @@
     <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
     <link rel="apple-touch-icon" href="/brand/app-icon-192.svg">
     <link rel="manifest" href="/brand/site.webmanifest">
-    <meta property="og:image" content="/brand/og-image.svg">
+    <meta name="description" content="Explore the connections behind music: search artists, labels and releases in GrooveMap and follow the links between them.">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="GrooveMap">
+    <meta property="og:title" content="GrooveMap Graph Explorer">
+    <meta property="og:description" content="Explore the connections behind music: search artists, labels and releases in GrooveMap and follow the links between them.">
+    <meta property="og:url" content="__PUBLIC_URL__/">
+    <meta property="og:image" content="__PUBLIC_URL__/social/og-image.png">
+    <meta property="og:image:type" content="image/png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="GrooveMap: explore the connections behind music">
+    <meta name="twitter:card" content="summary_large_image">
     <script src="vendor/d3.min.js"></script>
-    <script src="vendor/plotly.min.js"></script>
     <script defer src="vendor/alpine.min.js"></script>
     <script type="importmap">
     {
@@ -692,6 +700,15 @@ body {
                     <span class="material-symbols-outlined" aria-hidden="true">table_rows</span>Table
                 </button>
             </div>
+            <!-- What a click on a node does. Shown once a graph has drawn; the wording follows the
+                 input in use (explore/static/js/app.js, _syncGraphHint). -->
+            <div class="explore-hint" id="exploreHint" hidden>
+                <span class="explore-hint-text" id="exploreHintText"></span>
+                <button type="button" class="explore-hint-dismiss" id="exploreHintDismiss" aria-label="Dismiss this hint">
+                    <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <div class="explore-hint-announce" id="exploreHintAnnounce" role="status" aria-live="polite"></div>
             <!-- Timeline Scrubber — slides down above the graph -->
             <div class="timeline-scrubber hidden" id="timelineScrubber">
                 <div class="timeline-controls" id="timelineExploreControls">
@@ -724,66 +741,102 @@ body {
                     </button>
                 </div>
             </div>
-            <div class="graph-container" id="graphContainer">
-                <svg id="graphSvg"></svg>
-                <div class="graph-legend" id="graphLegend">
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-artist)"></span>Artist</div>
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-release)"></span>Release</div>
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-label)"></span>Label</div>
-                    <div class="legend-item"><span class="legend-dot" style="background:var(--node-genre)"></span>Genre/Style</div>
-                    <div class="legend-item"><span class="legend-dot legend-rect" style="background:var(--node-category)"></span>Category</div>
-                </div>
-                <div class="graph-controls" id="graphControls">
-                    <button class="graph-control-btn" id="zoomInBtn" title="Zoom in">
-                        <span class="material-symbols-outlined">add</span>
-                    </button>
-                    <button class="graph-control-btn" id="zoomOutBtn" title="Zoom out">
-                        <span class="material-symbols-outlined">remove</span>
-                    </button>
-                    <button class="graph-control-btn" id="zoomResetBtn" title="Reset zoom">
-                        <span class="material-symbols-outlined">fit_screen</span>
-                    </button>
-                    <button class="graph-control-btn" id="fullscreenBtn" title="Fullscreen">
-                        <span class="material-symbols-outlined">fullscreen</span>
-                    </button>
-                    <button class="graph-control-btn" id="shareBtn" title="Share graph">
-                        <span class="material-symbols-outlined">share</span>
-                    </button>
-                    <button class="graph-control-btn hidden" id="timelineToggleBtn" title="Toggle timeline">
-                        <span class="material-symbols-outlined">timeline</span>
-                    </button>
-                </div>
-                <div class="share-toast" id="shareToast">
-                    <span id="shareToastMsg">Link copied!</span>
-                </div>
-                <div class="loading-overlay" id="graphLoading">
-                    <div class="spinner" role="status"></div>
-                    <p class="mt-2 text-text-mid">Loading graph...</p>
-                </div>
-                <div class="graph-placeholder" id="graphPlaceholder">
-                    <span class="material-symbols-outlined icon-3x mb-3 text-text-mid">hub</span>
-                    <p class="text-text-mid">Search for an artist, genre, label, or style to start exploring</p>
-                </div>
-                <div class="trends-ambiguous hidden" id="graphAmbiguous" role="region" aria-live="polite"></div>
-                <div class="compare-legend hidden" id="compareLegend">
-                    <button class="compare-legend-close" id="compareLegendClose" title="Hide legend">
-                        <span class="material-symbols-outlined" style="font-size:14px">close</span>
-                    </button>
-                    <div class="compare-legend-item">
-                        <span class="compare-legend-swatch compare-swatch-both"></span>
-                        <span>Both years</span>
+            <!-- The graph and its details panel, side by side below the view toggle. From 768 px the
+                 panel is a column on the graph's right; under that it is a sheet over the graph's
+                 bottom (styles.css, .explore-graph-stage). -->
+            <div class="explore-graph-stage" id="exploreGraphStage">
+                <div class="graph-container" id="graphContainer">
+                    <svg id="graphSvg"></svg>
+                    <!-- Hidden until a graph is drawn (graph.js _setEmpty): a key to an empty canvas
+                         says nothing. -->
+                    <div class="graph-legend hidden" id="graphLegend">
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-artist)"></span>Artist</div>
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-release)"></span>Release</div>
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-label)"></span>Label</div>
+                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-genre)"></span>Genre/Style</div>
+                        <div class="legend-item"><span class="legend-dot legend-rect" style="background:var(--node-category)"></span>Category</div>
                     </div>
-                    <div class="compare-legend-item">
-                        <span class="compare-legend-swatch compare-swatch-only-a"></span>
-                        <span>Year A only</span>
+                    <div class="graph-controls" id="graphControls">
+                        <button class="graph-control-btn" id="zoomInBtn" title="Zoom in">
+                            <span class="material-symbols-outlined">add</span>
+                        </button>
+                        <button class="graph-control-btn" id="zoomOutBtn" title="Zoom out">
+                            <span class="material-symbols-outlined">remove</span>
+                        </button>
+                        <button class="graph-control-btn" id="zoomResetBtn" title="Reset zoom">
+                            <span class="material-symbols-outlined">fit_screen</span>
+                        </button>
+                        <button class="graph-control-btn" id="fullscreenBtn" title="Fullscreen">
+                            <span class="material-symbols-outlined">fullscreen</span>
+                        </button>
+                        <button class="graph-control-btn" id="shareBtn" title="Share graph">
+                            <span class="material-symbols-outlined">share</span>
+                        </button>
+                        <button class="graph-control-btn hidden" id="timelineToggleBtn" title="Toggle timeline">
+                            <span class="material-symbols-outlined">timeline</span>
+                        </button>
                     </div>
-                    <div class="compare-legend-item">
-                        <span class="compare-legend-swatch compare-swatch-only-b"></span>
-                        <span>Year B only</span>
+                    <div class="share-toast" id="shareToast">
+                        <span id="shareToastMsg">Link copied!</span>
+                    </div>
+                    <div class="loading-overlay" id="graphLoading">
+                        <div class="spinner" role="status"></div>
+                        <p class="mt-2 text-text-mid">Loading graph...</p>
+                    </div>
+                    <div class="graph-placeholder" id="graphPlaceholder">
+                        <span class="material-symbols-outlined icon-3x mb-3 text-text-mid" id="graphPlaceholderIcon" aria-hidden="true">hub</span>
+                        <p class="text-text-mid" id="graphPlaceholderText" role="status">Search for an artist, genre, label, or style to start exploring</p>
+                        <!-- A first visit has nothing to look at until something is searched. Each example
+                             runs that search (app._runExample); the last opens the Genre Atlas. Shown
+                             with the invitation only, not with a "nothing found" message. -->
+                        <div class="graph-examples" id="graphExamples" role="group" aria-label="Or start with an example">
+                            <button type="button" class="graph-example-chip" data-example-type="artist" data-example-name="Kraftwerk">
+                                <span class="material-symbols-outlined" aria-hidden="true">artist</span>Kraftwerk
+                            </button>
+                            <button type="button" class="graph-example-chip" data-example-type="genre" data-example-name="Electronic">
+                                <span class="material-symbols-outlined" aria-hidden="true">genres</span>Electronic
+                            </button>
+                            <button type="button" class="graph-example-chip" data-example-type="label" data-example-name="Warp Records">
+                                <span class="material-symbols-outlined" aria-hidden="true">label</span>Warp Records
+                            </button>
+                            <button type="button" class="graph-example-chip graph-example-atlas" data-example-pane="genres">
+                                <span class="material-symbols-outlined" aria-hidden="true">public</span>Open the Genre Atlas
+                            </button>
+                        </div>
+                    </div>
+                    <div class="trends-ambiguous hidden" id="graphAmbiguous" role="region" aria-live="polite"></div>
+                    <div class="compare-legend hidden" id="compareLegend">
+                        <button class="compare-legend-close" id="compareLegendClose" title="Hide legend">
+                            <span class="material-symbols-outlined" style="font-size:14px">close</span>
+                        </button>
+                        <div class="compare-legend-item">
+                            <span class="compare-legend-swatch compare-swatch-both"></span>
+                            <span>Both years</span>
+                        </div>
+                        <div class="compare-legend-item">
+                            <span class="compare-legend-swatch compare-swatch-only-a"></span>
+                            <span>Year A only</span>
+                        </div>
+                        <div class="compare-legend-item">
+                            <span class="compare-legend-swatch compare-swatch-only-b"></span>
+                            <span>Year B only</span>
+                        </div>
+                    </div>
+                    <div class="compare-same-year-hint hidden" id="compareSameYearHint">
+                        Select different years to compare
                     </div>
                 </div>
-                <div class="compare-same-year-hint hidden" id="compareSameYearHint">
-                    Select different years to compare
+                <!-- Info panel: the graph's node details -->
+                <div class="info-panel" id="infoPanel">
+                    <div class="info-panel-header">
+                        <h5 id="infoPanelTitle">Details</h5>
+                        <button class="btn-outline-secondary btn-sm" id="closePanelBtn" aria-label="Close details">
+                            <span class="material-symbols-outlined" style="font-size:18px">close</span>
+                        </button>
+                    </div>
+                    <div class="info-panel-body" id="infoPanelBody">
+                        <p class="text-text-mid">Click a node to see details</p>
+                    </div>
                 </div>
             </div>
             <!-- Discography Strata (strata-explore.js). The renderer adds its canvas and labels
@@ -849,18 +902,6 @@ body {
                         <nav class="strata-trail" id="strataTrail" aria-label="Drill-down" hidden></nav>
                         <div id="strataSelection" aria-live="polite"></div>
                     </aside>
-                </div>
-            </div>
-            <!-- Info panel -->
-            <div class="info-panel" id="infoPanel">
-                <div class="info-panel-header">
-                    <h5 id="infoPanelTitle">Details</h5>
-                    <button class="btn-outline-secondary btn-sm" id="closePanelBtn">
-                        <span class="material-symbols-outlined" style="font-size:18px">close</span>
-                    </button>
-                </div>
-                <div class="info-panel-body" id="infoPanelBody">
-                    <p class="text-text-mid">Click a node to see details</p>
                 </div>
             </div>
         </div>
@@ -1122,19 +1163,19 @@ body {
                     <p class="mt-2 text-text-mid">Loading insights...</p>
                 </div>
 
-                <div class="insights-placeholder" id="insightsPlaceholder">
-                    <span class="material-symbols-outlined icon-3x mb-3 text-text-mid">pie_chart</span>
-                    <p class="text-text-mid">No insights data available yet. Data will appear after the first computation cycle.</p>
+                <div class="insights-placeholder hidden" id="insightsPlaceholder">
+                    <span class="material-symbols-outlined icon-3x mb-3 text-text-mid" aria-hidden="true">cloud_off</span>
+                    <p class="text-text-mid" role="status">GrooveMap cannot load its insights right now. This pane tries again every minute while it is open.</p>
                 </div>
 
                 <div class="insights-content hidden" id="insightsContent">
                     <!-- Top row: Artists + Genre Trends -->
                     <div class="insights-top-row">
-                        <div class="insights-section insights-artists-section">
+                        <div class="insights-section insights-artists-section" data-insight-tile="top_artists">
                             <h3 class="insights-section-title">Top Artists</h3>
                             <div id="insightsTopArtists"></div>
                         </div>
-                        <div class="insights-section insights-trends-section">
+                        <div class="insights-section insights-trends-section" data-insight-tile="genre_trends">
                             <h3 class="insights-section-title">Genre Trends</h3>
                             <div class="insights-genre-chips" id="insightsGenreChips">
                                 <button class="insights-genre-chip active" data-genre="Rock">Rock</button>
@@ -1153,7 +1194,7 @@ body {
                     </div>
 
                     <!-- Longest-running labels: placeholder labels (Not On Label) are off by default -->
-                    <div class="insights-section" id="insightsLabelLongevitySection">
+                    <div class="insights-section" id="insightsLabelLongevitySection" data-insight-tile="label_longevity">
                         <div class="insights-section-header">
                             <h3 class="insights-section-title">
                                 <span class="material-symbols-outlined mr-2" style="font-size:18px;vertical-align:middle">history</span>Longest-running labels
@@ -1167,7 +1208,7 @@ body {
                     </div>
 
                     <!-- This Month in Music History -->
-                    <div class="insights-section">
+                    <div class="insights-section" data-insight-tile="this_month">
                         <h3 class="insights-section-title">
                             <span class="material-symbols-outlined mr-2" style="font-size:18px;vertical-align:middle">calendar_month</span>This Month in Music History
                         </h3>
@@ -1175,7 +1216,7 @@ body {
                     </div>
 
                     <!-- Data Completeness -->
-                    <div class="insights-section">
+                    <div class="insights-section" data-insight-tile="data_completeness">
                         <h3 class="insights-section-title">
                             <span class="material-symbols-outlined mr-2" style="font-size:18px;vertical-align:middle">checklist</span>Data Completeness
                         </h3>
@@ -1189,7 +1230,7 @@ body {
                 <!-- The Genre Atlas (strata-atlas.js): the same view as the Genres pane's, moved
                      here while this pane is open. It reads its own route, so it shows even when
                      the other insights have not been computed yet. -->
-                <div class="insights-atlas-section" id="insightsAtlasMount"></div>
+                <div class="insights-atlas-section" id="insightsAtlasMount" data-insight-tile="genre_atlas"></div>
             </div>
         </div>
 
@@ -1504,6 +1545,7 @@ body {
     <script src="js/autocomplete.js"></script>
     <script src="js/graph-state.js"></script>
     <script src="js/graph-labels.js"></script>
+    <script src="js/graph-layout.js"></script>
     <script src="js/graph.js"></script>
     <script src="js/chart-theme.js"></script>
     <script src="js/label-longevity-state.js"></script>

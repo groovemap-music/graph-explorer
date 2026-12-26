@@ -28,6 +28,8 @@ export function initNlq({ app, apiClient, mountId = 'nlqPillMount' }) {
         onUndo: () => applier.undo(),
         onEntityClick: (name, type) => app._loadExplore?.(name, type),
     });
+    // The suggest_followups action's target (nlq-handlers.js): the chips under the answer.
+    app.nlq = { setFollowups: (queries) => pill.setFollowups(queries) };
 
     apiClient.checkNlqStatus().then((status) => {
         if (status && status.enabled === true) pill.mount();
@@ -63,8 +65,9 @@ function _submit({ query, app, apiClient, applier, pill }) {
                 // NOT a map over the raw stream payload — or a
                 // sanitizer-rejected/failed action renders as "✓ applied"
                 // while simultaneously counted in "N skipped".
-                appliedActions: counts.appliedTypes,
+                appliedActions: counts.appliedActions,
                 skipped: counts.skipped,
+                failed: counts.failed,
             });
         },
         (err) => {
@@ -72,8 +75,9 @@ function _submit({ query, app, apiClient, applier, pill }) {
             pill.setAnswer({
                 summary: 'Request failed — please try again.',
                 entities: [],
-                appliedActions: counts ? counts.appliedTypes : [],
+                appliedActions: counts ? counts.appliedActions : [],
                 skipped: counts ? counts.skipped : 0,
+                failed: counts ? counts.failed : [],
                 isError: true,
             });
         },

@@ -14,8 +14,10 @@
 
 import { renderSummary } from './nlq-markdown.js';
 import { NlqSuggestions } from './nlq-suggestions.js';
+import { describeApplied, describeFailed } from './nlq-action-words.js';
 
 const RECEIPT_MAX_CHARS = 64;
+const FOLLOWUPS_MAX = 3;
 
 export class NlqPill {
     constructor({
@@ -36,6 +38,9 @@ export class NlqPill {
         this.root = null;
         this._lastAnswer = null;
         this._pendingInputValue = '';
+        // Follow-up questions the answer's suggest_followups action offered. Actions are applied
+        // before the answer arrives, so they wait here until setAnswer shows them.
+        this._pendingFollowups = [];
     }
 
     mount() {
@@ -44,8 +49,32 @@ export class NlqPill {
         this.root = document.createElement('div');
         this.root.className = 'nlq-pill-root';
         mount.appendChild(this.root);
+        this._followVisualViewport();
         this._render();
         this._bindGlobalKeys();
+    }
+
+    /**
+     * Keep the pill on the part of the page that is on screen. A fixed element is placed against the
+     * layout viewport, and on a phone that can be bigger than the visual one (pinch zoom, the
+     * on-screen keyboard, a page wider than the screen), which leaves a bottom-pinned pill out of
+     * sight. The visual viewport's offset and size go into CSS properties that nlq-pill.css places
+     * the pill with.
+     */
+    _followVisualViewport() {
+        const viewport = window.visualViewport;
+        if (!viewport) return;
+        const place = () => {
+            const style = this.root.style;
+            style.setProperty('--nlq-viewport-left', `${viewport.offsetLeft}px`);
+            style.setProperty('--nlq-viewport-top', `${viewport.offsetTop}px`);
+            style.setProperty('--nlq-viewport-width', `${viewport.width}px`);
+            style.setProperty('--nlq-viewport-height', `${viewport.height}px`);
+        };
+        place();
+        this.root.classList.add('nlq-pill-root--visual');
+        viewport.addEventListener('resize', place);
+        viewport.addEventListener('scroll', place);
     }
 
     _bindGlobalKeys() {
@@ -83,7 +112,20 @@ export class NlqPill {
         this._render();
     }
 
+    /**
+     * Offer follow-up questions under the answer being prepared (the suggest_followups action).
+     * Each one is a chip that asks it.
+     * @param {string[]} queries
+     */
+    setFollowups(queries) {
+        this._pendingFollowups = (queries || [])
+            .filter((q) => typeof q === 'string' && q.trim())
+            .map((q) => q.trim())
+            .slice(0, FOLLOWUPS_MAX);
+    }
+
     setLoading() {
+        this._pendingFollowups = [];
         if (this.state === 'collapsed') {
             this.state = 'expanded';
         }
@@ -92,14 +134,17 @@ export class NlqPill {
         this._focusInput();
     }
 
-    setAnswer({ summary = '', entities = [], appliedActions = [], skipped = 0, isError = false } = {}) {
+    setAnswer({ summary = '', entities = [], appliedActions = [], skipped = 0, failed = [], isError = false } = {}) {
         this._lastAnswer = {
             summary: summary || '',
             entities: entities || [],
             appliedActions: appliedActions || [],
             skipped: skipped || 0,
+            failed: failed || [],
+            followups: this._pendingFollowups,
             isError: Boolean(isError),
         };
+        this._pendingFollowups = [];
         this.state = 'answered';
         this._render();
         this._focusInput();
@@ -293,7 +338,7 @@ export class NlqPill {
     }
 
     _renderAnswer(container) {
-        const answer = this._lastAnswer || { summary: '', entities: [], appliedActions: [], skipped: 0, isError: false };
+        const answer = this._lastAnswer || { summary: '', entities: [], appliedActions: [], skipped: 0, failed: [], followups: [], isError: false };
         const slot = document.createElement('div');
         slot.setAttribute('data-testid', 'nlq-pill-answer');
         slot.className = 'nlq-answer-slot';
@@ -304,14 +349,25 @@ export class NlqPill {
         renderSummary(summaryEl, answer.summary, answer.entities, this.onEntityClick);
         slot.appendChild(summaryEl);
 
+        if ((answer.followups || []).length > 0) {
+            slot.appendChild(this._buildFollowups(answer.followups));
+        }
+
         const footer = document.createElement('div');
         footer.className = 'nlq-answer-footer';
 
         const log = document.createElement('span');
         log.className = 'nlq-action-log';
-        const appliedText = (answer.appliedActions || []).map((a) => `✓ ${a}`).join(' • ');
-        const skippedText = answer.skipped > 0 ? ` (${answer.skipped} action(s) skipped)` : '';
-        log.textContent = appliedText + skippedText;
+        // What was done, and what was not with the reason: an action that could not be applied is
+        // shown as a failure, never as done and never only as a count.
+        const failed = answer.failed || [];
+        const entries = [
+            ...(answer.appliedActions || []).map((a) => `✓ ${describeApplied(a)}`),
+            ...failed.map((f) => `✗ ${describeFailed(f)}`),
+        ];
+        const uncounted = answer.skipped - failed.length;
+        const skippedText = uncounted > 0 ? ` (${uncounted} action(s) skipped)` : '';
+        log.textContent = entries.join(' • ') + skippedText;
         footer.appendChild(log);
 
         if ((answer.appliedActions || []).length > 0 && this.onUndo) {
@@ -326,6 +382,25 @@ export class NlqPill {
 
         slot.appendChild(footer);
         container.appendChild(slot);
+    }
+
+    _buildFollowups(queries) {
+        const row = document.createElement('div');
+        row.className = 'nlq-chip-row nlq-followups';
+        const heading = document.createElement('div');
+        heading.className = 'nlq-chip-label';
+        heading.textContent = 'Ask next';
+        row.appendChild(heading);
+        for (const query of queries) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'nlq-chip';
+            chip.setAttribute('data-testid', 'nlq-followup-chip');
+            chip.textContent = query;
+            chip.addEventListener('click', () => this._submitQuery(query));
+            row.appendChild(chip);
+        }
+        return row;
     }
 
     _submitQuery(query) {

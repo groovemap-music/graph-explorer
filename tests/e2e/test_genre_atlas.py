@@ -267,3 +267,56 @@ def test_genre_atlas_table_opens_where_webgl_does_not(page: Page, explore_url: s
     page.locator('[data-atlas-view="table"]').click()
     expect(page.locator(".atlas-message")).to_be_hidden()
     expect(page.locator(".atlas-table tbody tr")).to_have_count(156)
+
+
+_LABEL_BOXES = """() => {
+    const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, text: el.textContent.trim() }; };
+    const visible = (el) => !el.hidden && el.getClientRects().length > 0;
+    return {
+        plane: [...document.querySelectorAll('#genreAtlasMount .strata-plane-label')].filter(visible).map(box),
+        docked: [...document.querySelectorAll('#genreAtlasMount .atlas-toolbar .strata-plane-label')].filter(visible).length,
+        node: [...document.querySelectorAll('#genreAtlasMount .strata-label, #genreAtlasMount .strata-tag')].filter(visible).map(box),
+        badge: [...document.querySelectorAll('#genreAtlasMount .atlas-toolbar .atlas-provisional-badge')].filter(visible).map(box),
+        card: box(document.querySelector('#genreAtlasMount .atlas')),
+    };
+}"""
+
+
+def _overlaps(a: dict, b: dict) -> bool:
+    return a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]
+
+
+@pytest.mark.e2e
+def test_genre_atlas_plane_labels_sit_in_the_toolbar_on_a_phone(page: Page, explore_url: str) -> None:
+    """Under 640 px the plane labels move into the wrapping toolbar: none overlaps another label or is cut."""
+    _open_atlas(page, explore_url)
+    stage = page.locator("#genreAtlasMount .atlas-stage")
+    for width in (360, 390, 639):
+        page.set_viewport_size({"width": width, "height": 844})
+        expect(stage).to_have_attribute("data-strata-frame", "settled", timeout=15_000)
+        expect(page.locator("#genreAtlasMount .atlas-toolbar .strata-plane-label")).to_have_count(3)
+        boxes = page.evaluate(_LABEL_BOXES)
+        assert boxes["docked"] == 3
+        assert any("ghosts" in b["text"] for b in boxes["plane"]), boxes["plane"]
+        everything = boxes["plane"] + boxes["node"]
+        for i, a in enumerate(everything):
+            for b in everything[i + 1 :]:
+                assert not _overlaps(a, b), f"labels overlap at {width}px: {a} and {b}"
+        card = boxes["card"]
+        for b in boxes["plane"] + boxes["badge"]:
+            assert b["x"] >= card["x"] - 1 and b["x"] + b["w"] <= card["x"] + card["w"] + 1, f"cut at {width}px: {b}"
+        # The toolbar never makes the page scroll sideways.
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+
+
+@pytest.mark.e2e
+def test_genre_atlas_plane_labels_stay_on_the_stage_at_640_and_wider(page: Page, explore_url: str) -> None:
+    """From 640 px up the desktop layout is unchanged: the plane labels are drawn beside their planes."""
+    _open_atlas(page, explore_url)
+    for width in (640, 1280):
+        page.set_viewport_size({"width": width, "height": 900})
+        expect(page.locator("#genreAtlasMount .atlas-stage")).to_have_attribute("data-strata-frame", "settled", timeout=15_000)
+        expect(page.locator("#genreAtlasMount .atlas-stage .strata-plane-label")).to_have_count(3)
+        boxes = page.evaluate(_LABEL_BOXES)
+        assert boxes["docked"] == 0
+        assert len(boxes["plane"]) == 3
