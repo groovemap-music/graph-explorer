@@ -32,7 +32,7 @@ _DEVICE_CONTEXT: dict[str, Any] = {}
 # and closing the context does not give it back. Measured against the WebKit that Playwright 1.62
 # bundles: the 64th context created in one launch is still created, but every navigation from it
 # times out while the server keeps answering. Chromium and Firefox show no such ceiling. The
-# matrix drives 193 E2E tests through one browser per project, so the `webkit`, `iphone` and
+# matrix drives 206 E2E tests through one browser per project, so the `webkit`, `iphone` and
 # `ipad` projects used to die at test 64 and stay dead for the rest of the session.
 #
 # The fix is to retire the browser process before its budget is spent. Half the ceiling leaves
@@ -359,7 +359,7 @@ def browser_engine(browser_type_launch_args: dict[str, Any]) -> Iterator[Callabl
         engine = getattr(playwright, engine_name)
         launch_args = dict(browser_type_launch_args)
         if engine_name == "chromium":
-            launch_args["args"] = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
+            launch_args["args"] = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--mute-audio"]
         if engine_name == "firefox":
             launch_args["firefox_user_prefs"] = FIREFOX_E2E_PREFS
         if display_environment:
