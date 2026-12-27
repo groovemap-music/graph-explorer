@@ -3087,6 +3087,12 @@ select option {
 .sparkline-svg { display: block; }
 
 /* ── Credits & Provenance ──────────────────────────────────────────────── */
+#creditsPane .user-pane-body { padding: 16px 24px; }
+.credits-message {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 20px;
+    color: var(--text-mid);
+}
+.credits-message.hidden { display: none; }
 .credits-search-bar {
     margin-bottom: 16px; position: relative; max-width: 100%;
 }

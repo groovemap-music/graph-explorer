@@ -12,6 +12,30 @@ const CREDITS_MAX_RATE_LIMIT_RETRIES = 5;
 
 const isAbort = (error) => error?.name === 'AbortError';
 
+/** A failed catalog request, carrying the HTTP status it answered with (0: no answer at all). */
+class CatalogError extends Error {
+    constructor(message, status) {
+        super(message);
+        this.name = 'CatalogError';
+        this.status = status;
+    }
+}
+
+/**
+ * What to say when a credits request drew nothing, by the status it answered with.
+ * @param {string} subject what was being loaded, e.g. 'credits for "Bob Ludwig"'
+ * @param {number} status HTTP status, 0 when the catalog never answered
+ * @param {string} emptyText what a 404 means: nothing there
+ * @returns {{icon: string, text: string}}
+ */
+function failureMessage(subject, status, emptyText) {
+    if (status === 404) return { icon: 'search_off', text: emptyText };
+    if (status === 0 || status >= 500) {
+        return { icon: 'cloud_off', text: 'GrooveMap cannot reach its catalog right now. Try again in a moment.' };
+    }
+    return { icon: 'error', text: `GrooveMap could not load ${subject} (error ${status}).` };
+}
+
 /** Wait ``ms``, rejecting with an AbortError the moment ``signal`` aborts. */
 function abortableSleep(ms, signal) {
     return new Promise((resolve, reject) => {
@@ -180,7 +204,7 @@ class CreditsPanel {
 
         const getJson = async (path) => {
             const resp = await fetch(path, { signal });
-            if (!resp.ok) throw new Error(`${path} failed: HTTP ${resp.status}`);
+            if (!resp.ok) throw new CatalogError(`${path} failed: HTTP ${resp.status}`, resp.status);
             return resp.json();
         };
         const encoded = encodeURIComponent(name);
@@ -188,9 +212,13 @@ class CreditsPanel {
         // Each panel renders the moment its own request settles. Credits can take minutes for a large
         // person, and the other three are one request each, so none of them waits for the last page.
         // A superseded load renders nothing.
-        const panel = (request, render) => request.then(
+        const panel = (request, render, { explain = false } = {}) => request.then(
             (data) => { if (current()) render(data); },
-            (error) => { if (current() && !isAbort(error)) console.error('Loading a credits panel failed', error); },
+            (error) => {
+                if (!current() || isAbort(error)) return;
+                console.error('Loading a credits panel failed', error);
+                if (explain) this._showMessage(name, error);
+            },
         );
 
         const credits = this._fetchAllCredits(
@@ -209,13 +237,16 @@ class CreditsPanel {
                 // Never render a partial list, or the previous person's releases under this name.
                 console.error('Loading credits failed', error);
                 this._allCredits = [];
-                this._renderReleaseList([]);
+                const releases = document.getElementById('creditsReleaseList');
+                if (releases) releases.textContent = '';
+                document.getElementById('creditsReleaseSection')?.classList.add('hidden');
+                this._showMessage(name, error);
             },
         );
 
         try {
             await Promise.all([
-                panel(getJson(`/api/credits/person/${encoded}/profile`), (profile) => this._renderProfile(profile)),
+                panel(getJson(`/api/credits/person/${encoded}/profile`), (profile) => this._renderProfile(profile), { explain: true }),
                 panel(getJson(`/api/credits/person/${encoded}/timeline`), (timeline) => this._renderTimeline(timeline.timeline || [])),
                 panel(
                     getJson(`/api/credits/connections/${encoded}?depth=1&limit=30`),
@@ -234,10 +265,38 @@ class CreditsPanel {
         }
     }
 
+    /** Show a section whose answer came back empty, with one line that says so in place of its content. */
+    _showEmptyNote(section, contentEl, text) {
+        contentEl.textContent = '';
+        const note = document.createElement('p');
+        note.className = 'text-text-mid text-sm credits-empty-note';
+        note.textContent = text;
+        contentEl.appendChild(note);
+        section.classList.remove('hidden');
+    }
+
+    /** Say why a person's credits are not shown, where the profile card would be. */
+    _showMessage(name, error) {
+        const el = document.getElementById('creditsMessage');
+        if (!el) return;
+        const status = error instanceof CatalogError ? error.status : 0;
+        const { icon, text } = failureMessage(`credits for "${name}"`, status, `No credits found for "${name}".`);
+        el.textContent = '';
+        const glyph = document.createElement('span');
+        glyph.className = 'material-symbols-outlined';
+        glyph.setAttribute('aria-hidden', 'true');
+        glyph.textContent = icon;
+        const words = document.createElement('span');
+        words.textContent = text;
+        el.append(glyph, words);
+        el.classList.remove('hidden');
+    }
+
     /** Empty the person panels, so a new person never shows the previous one's data while loading. */
     _clearPersonPanels() {
         this._allCredits = [];
         this._activeFilter = null;
+        document.getElementById('creditsMessage')?.classList.add('hidden');
         for (const id of ['creditsProfileCard', 'creditsTimelineSection', 'creditsReleaseSection', 'creditsConnectionsSection']) {
             const el = document.getElementById(id);
             if (el) el.classList.add('hidden');
@@ -285,7 +344,7 @@ class CreditsPanel {
             const resp = await fetch(`${base}?limit=${CREDITS_PAGE_SIZE}&offset=${offset}`, { signal });
             if (resp.ok) return resp.json();
             if (resp.status !== 429 || attempt >= CREDITS_MAX_RATE_LIMIT_RETRIES) {
-                throw new Error(`credits page at offset ${offset} failed: HTTP ${resp.status}`);
+                throw new CatalogError(`credits page at offset ${offset} failed: HTTP ${resp.status}`, resp.status);
             }
             const header = parseInt(resp.headers?.get?.('Retry-After'), 10);
             const seconds = Number.isFinite(header) && header > 0 ? Math.min(header, 120) : 60;
@@ -323,14 +382,17 @@ class CreditsPanel {
 
         try {
             const resp = await fetch(`/api/credits/role/${encodeURIComponent(category)}/top?limit=20`);
-            if (!resp.ok) return;
+            if (!resp.ok) throw new CatalogError(`leaderboard failed: HTTP ${resp.status}`, resp.status);
             const data = await resp.json();
             this._renderLeaderboard(data.entries || []);
-        } catch {
+        } catch (error) {
+            const status = error instanceof CatalogError ? error.status : 0;
+            const { text } = failureMessage('the leaderboard', status, 'No one is on the leaderboard for this role yet.');
             list.textContent = '';
             const msg = document.createElement('p');
             msg.className = 'text-text-mid';
-            msg.textContent = 'Could not load leaderboard.';
+            msg.setAttribute('role', 'status');
+            msg.textContent = text;
             list.appendChild(msg);
         }
     }
@@ -385,7 +447,8 @@ class CreditsPanel {
         if (!section || !chartEl) return;
 
         if (!timeline.length) {
-            section.classList.add('hidden');
+            if (typeof Plotly !== 'undefined') Plotly.purge(chartEl);
+            this._showEmptyNote(section, chartEl, 'No credits by year for this person.');
             return;
         }
 
@@ -471,8 +534,10 @@ class CreditsPanel {
         if (!section || !listEl) return;
 
         if (!credits.length) {
-            listEl.textContent = '';
-            section.classList.add('hidden');
+            if (countEl) countEl.textContent = '';
+            const filters = document.getElementById('creditsRoleFilter');
+            if (filters) filters.textContent = '';
+            this._showEmptyNote(section, listEl, 'No releases credited to this person.');
             return;
         }
 
@@ -562,7 +627,11 @@ class CreditsPanel {
         if (!section || !graphEl) return;
 
         if (!connections.length) {
-            section.classList.add('hidden');
+            if (this._simulation) {
+                this._simulation.stop();
+                this._simulation = null;
+            }
+            this._showEmptyNote(section, graphEl, 'No one else shares a release with this person.');
             return;
         }
 
@@ -649,6 +718,14 @@ class CreditsPanel {
         if (!list) return;
 
         list.textContent = '';
+        if (!entries.length) {
+            const msg = document.createElement('p');
+            msg.className = 'text-text-mid';
+            msg.setAttribute('role', 'status');
+            msg.textContent = 'No one is on the leaderboard for this role yet.';
+            list.appendChild(msg);
+            return;
+        }
         entries.forEach((e, i) => {
             const row = document.createElement('div');
             row.className = 'credits-leaderboard-row';

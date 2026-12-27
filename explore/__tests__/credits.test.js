@@ -81,6 +81,7 @@ function setupDOM() {
     const ids = [
         'creditsSearchInput',
         'creditsAutocompleteDropdown',
+        'creditsMessage',
         'creditsProfileCard',
         'creditsPersonName',
         'creditsTotalCount',
@@ -915,6 +916,50 @@ describe('CreditsPanel', () => {
             }));
         });
 
+        it.each([
+            [404, 'No credits found for "Nobody".'],
+            [503, 'GrooveMap cannot reach its catalog right now'],
+            [403, 'GrooveMap could not load credits for "Nobody" (error 403)'],
+        ])('should say why a person has no credits when the catalog answers %i', async (status, words) => {
+            globalThis.fetch = vi.fn(() => Promise.resolve({ ok: false, status, json: async () => ({}) }));
+            window.creditsPanel._leaderboardLoaded = true;
+            const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            await window.creditsPanel._loadPersonData('Nobody');
+
+            const message = document.getElementById('creditsMessage');
+            expect(message.classList.contains('hidden')).toBe(false);
+            expect(message.textContent).toContain(words);
+            errors.mockRestore();
+        });
+
+        it('should say the catalog cannot be reached when no answer comes', async () => {
+            globalThis.fetch = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+            window.creditsPanel._leaderboardLoaded = true;
+            const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            await window.creditsPanel._loadPersonData('Nobody');
+
+            expect(document.getElementById('creditsMessage').textContent).toContain('cannot reach its catalog');
+            errors.mockRestore();
+        });
+
+        it('should say so when the leaderboard answers 200 with no entries', async () => {
+            globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: async () => ({ category: 'mastering', entries: [] }) }));
+
+            await window.creditsPanel._loadLeaderboard('mastering');
+
+            expect(document.getElementById('creditsLeaderboardList').textContent).toContain('No one is on the leaderboard');
+        });
+
+        it('should say why the leaderboard is empty', async () => {
+            globalThis.fetch = vi.fn(() => Promise.resolve({ ok: false, status: 503, json: async () => ({}) }));
+
+            await window.creditsPanel._loadLeaderboard('production');
+
+            expect(document.getElementById('creditsLeaderboardList').textContent).toContain('cannot reach its catalog');
+        });
+
         it('should hide loading indicator after completion', async () => {
             globalThis.fetch = vi.fn(() => Promise.resolve({
                 ok: true,
@@ -1039,7 +1084,7 @@ describe('CreditsPanel', () => {
             await window.creditsPanel._loadLeaderboard('mastering');
 
             const list = document.getElementById('creditsLeaderboardList');
-            expect(list.textContent).toContain('Could not load leaderboard');
+            expect(list.textContent).toContain('cannot reach its catalog');
         });
 
         it('should do nothing when list element is missing', async () => {
@@ -1212,13 +1257,14 @@ describe('CreditsPanel', () => {
             expect(section.classList.contains('hidden')).toBe(false);
         });
 
-        it('should hide section when timeline is empty', () => {
+        it('should say so when the timeline is empty', () => {
             const section = document.getElementById('creditsTimelineSection');
             section.classList.remove('hidden');
 
             window.creditsPanel._renderTimeline([]);
 
-            expect(section.classList.contains('hidden')).toBe(true);
+            expect(section.classList.contains('hidden')).toBe(false);
+            expect(document.getElementById('creditsTimelineChart').textContent).toContain('No credits by year');
         });
 
         it('should not call Plotly when timeline is empty', () => {
@@ -1260,13 +1306,14 @@ describe('CreditsPanel', () => {
             expect(section.classList.contains('hidden')).toBe(false);
         });
 
-        it('should hide section when credits is empty', () => {
+        it('should say so when credits is empty', () => {
             const section = document.getElementById('creditsReleaseSection');
             section.classList.remove('hidden');
 
             window.creditsPanel._renderReleaseList([]);
 
-            expect(section.classList.contains('hidden')).toBe(true);
+            expect(section.classList.contains('hidden')).toBe(false);
+            expect(document.getElementById('creditsReleaseList').textContent).toContain('No releases credited');
         });
 
         it('should create filter pills for each unique category', () => {
@@ -1455,13 +1502,14 @@ describe('CreditsPanel', () => {
             expect(section.classList.contains('hidden')).toBe(false);
         });
 
-        it('should hide section when connections is empty', () => {
+        it('should say so when connections is empty', () => {
             const section = document.getElementById('creditsConnectionsSection');
             section.classList.remove('hidden');
 
             window.creditsPanel._renderConnections([], 'Bob Ludwig');
 
-            expect(section.classList.contains('hidden')).toBe(true);
+            expect(section.classList.contains('hidden')).toBe(false);
+            expect(document.getElementById('creditsConnectionsGraph').textContent).toContain('No one else shares');
         });
 
         it('should call d3.select on the graph element', () => {

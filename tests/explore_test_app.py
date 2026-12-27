@@ -385,6 +385,140 @@ def taste_projection_response() -> dict[str, Any]:
     return body
 
 
+# The person the Credits pane can open, and the rest of what its routes answer. Anyone else is a 404.
+# Body shapes are the producers' own response models, read from their main branches:
+#   credits   groovemap-music/catalog-api  api/models.py            @ 3b23578 (PersonProfileResponse, PersonCreditsResponse,
+#             PersonTimelineResponse, PersonConnectionsResponse, PersonAutocompleteEntry, RoleLeaderboardResponse)
+#   insights  groovemap-music/analytics-engine  insights/models.py + insights/insights.py @ d0f3bfc (the items/count and
+#             statuses wrappers are built in insights.py). catalog-api forwards them unchanged.
+# Errors are catalog-api's `{"error": ...}`. Move these shapes when either producer changes them.
+CREDITS_PERSON = "Ann Other"
+CREDITS_PEOPLE: dict[str, dict[str, Any]] = {
+    CREDITS_PERSON: {
+        "profile": {
+            "name": CREDITS_PERSON,
+            "total_credits": 2,
+            "categories": ["mastering", "production"],
+            "first_year": 1997,
+            "last_year": 2003,
+            "artist_id": None,
+            "artist_name": None,
+            "role_breakdown": [{"category": "mastering", "count": 1}, {"category": "production", "count": 1}],
+        },
+        "timeline": [
+            {"year": 1997, "category": "mastering", "count": 1},
+            {"year": 2003, "category": "production", "count": 1},
+        ],
+        "credits": [
+            {
+                "release_id": "r1",
+                "year": 1997,
+                "title": "Placeholder Album",
+                "artists": ["The Placeholder Band"],
+                "labels": ["Placeholder Records"],
+                "role": "Mastered By",
+                "category": "mastering",
+            },
+            {
+                "release_id": "r2",
+                "year": 2003,
+                "title": "Second Placeholder",
+                "artists": ["The Placeholder Band"],
+                "labels": ["Placeholder Records"],
+                "role": "Producer",
+                "category": "production",
+            },
+        ],
+        "connections": [{"name": "Bo Another", "shared_count": 2, "second_hops": []}],
+    },
+    "Bo Another": {
+        "profile": {
+            "name": "Bo Another",
+            "total_credits": 0,
+            "categories": [],
+            "first_year": None,
+            "last_year": None,
+            "artist_id": None,
+            "artist_name": None,
+            "role_breakdown": [],
+        },
+        "timeline": [],
+        "credits": [],
+        "connections": [],
+    },
+}
+CREDITS_LEADERBOARD = [
+    {"name": CREDITS_PERSON, "credit_count": 2},
+    {"name": "Bo Another", "credit_count": 1},
+]
+
+INSIGHTS_TOP_ARTISTS = [
+    {"rank": 1, "artist_id": "1", "artist_name": "The Placeholder Band", "edge_count": 1200},
+    {"rank": 2, "artist_id": "2", "artist_name": "Second Placeholder Act", "edge_count": 800},
+]
+INSIGHTS_THIS_MONTH = [
+    {"master_id": "m1", "anniversary": 25, "title": "Placeholder Album", "artist_name": "The Placeholder Band", "release_year": 2001},
+    {"master_id": "m2", "anniversary": 10, "title": "Second Placeholder", "artist_name": "Second Placeholder Act", "release_year": 2016},
+]
+INSIGHTS_COMPLETENESS = [
+    {
+        "entity_type": "releases",
+        "total_count": 15000,
+        "with_image": 9000,
+        "with_year": 14000,
+        "with_country": 13000,
+        "with_genre": 14500,
+        "completeness_pct": 89.5,
+    },
+    {"entity_type": "artists", "total_count": 8000, "with_image": 0, "with_year": 0, "with_country": 0, "with_genre": 0, "completeness_pct": None},
+]
+INSIGHTS_STATUSES = [{"insight_type": "top_artists", "status": "completed", "last_computed": "2026-12-01T00:00:00Z", "duration_ms": 1200}]
+INSIGHTS_COMPUTED_AT = "2026-12-01T00:00:00Z"
+INSIGHTS_LABELS = [
+    {
+        "rank": 1,
+        "label_id": "1",
+        "label_name": "Placeholder Records",
+        "peak_decade": 1970,
+        "first_year": 1960,
+        "last_year": None,
+        "still_active": True,
+        "years_active": 66,
+        "total_releases": 900,
+        "is_placeholder": False,
+    },
+    {
+        "rank": 2,
+        "label_id": "0",
+        "label_name": "Not On Label",
+        "peak_decade": 2010,
+        "first_year": 1950,
+        "last_year": None,
+        "still_active": True,
+        "years_active": 76,
+        "total_releases": 5000,
+        "is_placeholder": True,
+    },
+    {
+        "rank": 3,
+        "label_id": "3",
+        "label_name": "Second Imprint",
+        "peak_decade": 1980,
+        "first_year": 1970,
+        "last_year": 2005,
+        "still_active": False,
+        "years_active": 35,
+        "total_releases": 300,
+        "is_placeholder": False,
+    },
+]
+INSIGHTS_GENRE_TREND = [
+    {"decade": 1980, "release_count": 100},
+    {"decade": 1990, "release_count": 250},
+    {"decade": 2000, "release_count": 400},
+]
+
+
 def create_test_app(*, serve_static: bool = True) -> FastAPI:
     """Create the mock Catalog API, with the built page mounted at / unless the real app serves it."""
     app = FastAPI(
@@ -932,6 +1066,91 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
         if style == FAILING_COTAGS_STYLE:
             return JSONResponse(content={"error": "Insights service unavailable"}, status_code=503)
         return JSONResponse(content=STYLE_COTAGS.get(style, []))
+
+    # ------------------------------------------------------------------ #
+    # Credits and Insights (shapes: contracts/catalog-api/graph-explorer/v1, as explore/static/js reads them)
+    # ------------------------------------------------------------------ #
+
+    @app.get("/api/credits/autocomplete")
+    async def credits_autocomplete(q: str = Query(..., min_length=2), limit: int = Query(10, ge=1, le=50)) -> JSONResponse:
+        found = [{"name": name, "score": 1.0} for name in CREDITS_PEOPLE if q.lower() in name.lower()][:limit]
+        return JSONResponse(content={"results": found})
+
+    @app.get("/api/credits/person/{name}/profile")
+    async def credits_profile(name: str) -> JSONResponse:
+        if name not in CREDITS_PEOPLE:
+            return JSONResponse(content={"error": f"Person '{name}' not found"}, status_code=404)
+        return JSONResponse(content=CREDITS_PEOPLE[name]["profile"])
+
+    @app.get("/api/credits/person/{name}/timeline")
+    async def credits_timeline(name: str) -> JSONResponse:
+        if name not in CREDITS_PEOPLE:
+            return JSONResponse(content={"error": f"Person '{name}' not found"}, status_code=404)
+        return JSONResponse(content={"name": name, "timeline": CREDITS_PEOPLE[name]["timeline"]})
+
+    @app.get("/api/credits/person/{name}")
+    async def credits_person(name: str, limit: int = Query(500, ge=1, le=500), offset: int = Query(0, ge=0)) -> JSONResponse:
+        if name not in CREDITS_PEOPLE:
+            return JSONResponse(content={"error": f"Person '{name}' not found"}, status_code=404)
+        credits = CREDITS_PEOPLE[name]["credits"]
+        page_rows = credits[offset : offset + limit]
+        return JSONResponse(
+            content={
+                "name": name,
+                "credits": page_rows,
+                "total_credits": len(credits),
+                "limit": limit,
+                "offset": offset,
+                "has_more": offset + len(page_rows) < len(credits),
+            },
+        )
+
+    @app.get("/api/credits/connections/{name}")
+    async def credits_connections(name: str, depth: int = Query(1, ge=1, le=3), limit: int = Query(30, ge=1, le=100)) -> JSONResponse:
+        if name not in CREDITS_PEOPLE:
+            return JSONResponse(content={"error": f"Person '{name}' not found"}, status_code=404)
+        return JSONResponse(content={"name": name, "connections": CREDITS_PEOPLE[name]["connections"][:limit]})
+
+    @app.get("/api/credits/role/{role}/top")
+    async def credits_role_top(role: str, limit: int = Query(20, ge=1, le=100)) -> JSONResponse:
+        return JSONResponse(content={"category": role, "entries": CREDITS_LEADERBOARD[:limit]})
+
+    @app.get("/api/insights/top-artists")
+    async def insights_top_artists(limit: int = Query(10, ge=1, le=100)) -> JSONResponse:
+        return JSONResponse(
+            content={
+                "metric": "centrality",
+                "computed_at": INSIGHTS_COMPUTED_AT,
+                "items": INSIGHTS_TOP_ARTISTS[:limit],
+                "count": min(limit, len(INSIGHTS_TOP_ARTISTS)),
+            }
+        )
+
+    @app.get("/api/insights/this-month")
+    async def insights_this_month() -> JSONResponse:
+        return JSONResponse(
+            content={"month": 12, "year": 2026, "computed_at": INSIGHTS_COMPUTED_AT, "items": INSIGHTS_THIS_MONTH, "count": len(INSIGHTS_THIS_MONTH)}
+        )
+
+    @app.get("/api/insights/data-completeness")
+    async def insights_data_completeness() -> JSONResponse:
+        return JSONResponse(content={"computed_at": INSIGHTS_COMPUTED_AT, "items": INSIGHTS_COMPLETENESS, "count": len(INSIGHTS_COMPLETENESS)})
+
+    @app.get("/api/insights/status")
+    async def insights_status() -> JSONResponse:
+        return JSONResponse(content={"statuses": INSIGHTS_STATUSES})
+
+    @app.get("/api/insights/label-longevity")
+    async def insights_label_longevity(
+        limit: int = Query(20, ge=1, le=200),
+        include_placeholders: bool = Query(False),
+    ) -> JSONResponse:
+        items = [row for row in INSIGHTS_LABELS if include_placeholders or not row["is_placeholder"]][:limit]
+        return JSONResponse(content={"computed_at": INSIGHTS_COMPUTED_AT, "items": items, "count": len(items)})
+
+    @app.get("/api/insights/genre-trends")
+    async def insights_genre_trends(genre: str = Query(..., min_length=1)) -> JSONResponse:
+        return JSONResponse(content={"genre": genre, "trends": INSIGHTS_GENRE_TREND, "peak_decade": 2000, "computed_at": INSIGHTS_COMPUTED_AT})
 
     @app.get("/api/expand")
     async def expand(
