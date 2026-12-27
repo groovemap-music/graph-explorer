@@ -40,6 +40,13 @@ MOCK_AUTOCOMPLETE_RESULTS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+# Nodes whose name holds a slash. catalog-api's `/api/node/{node_id:path}` answers for them, so the
+# mock does too: a browser test that opens one has been through the proxy with its slash intact.
+MOCK_SLASH_NAMED_NODES: dict[tuple[str, str], dict[str, Any]] = {
+    ("AC/DC", "artist"): {"id": "AC/DC", "name": "AC/DC", "genres": ["Rock"], "styles": ["Hard Rock"], "release_count": 31, "groups": []},
+    ("Funk / Soul", "genre"): {"id": "Funk / Soul", "name": "Funk / Soul", "release_count": 1204, "artist_count": 388},
+}
+
 # Label trends by id. The producer answers a bare name shared by several labels with 409 and the candidates.
 MOCK_SHARED_LABEL_NAME = "808"
 MOCK_LABEL_TRENDS: dict[str, list[dict[str, int]]] = {
@@ -203,9 +210,11 @@ MOCK_RELEASE_SEARCH: dict[str, Any] = {
 MOCK_BARCODE = "5 012394 144777"
 MOCK_NORMALIZED_BARCODE = "5012394144777"
 MOCK_CATALOG_NUMBER = "PB 41447"
+# A catalogue number with a slash in it, which catalog-api's `{value:path}` lookup route carries whole.
+MOCK_SLASHED_CATALOG_NUMBER = "WARP/123"
 MOCK_LOOKUP_PROVIDERS: dict[str, dict[str, str]] = {
     "barcode": {MOCK_NORMALIZED_BARCODE: "gm:release:249504"},
-    "catalog_number": {MOCK_CATALOG_NUMBER: "gm:release:249504"},
+    "catalog_number": {MOCK_CATALOG_NUMBER: "gm:release:249504", MOCK_SLASHED_CATALOG_NUMBER: "gm:release:249504"},
     "matrix": {"PB 41447-A2": "gm:release:249504"},
 }
 MOCK_LOOKUP_RELEASES: list[dict[str, Any]] = [
@@ -587,7 +596,7 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
             }
         )
 
-    @app.get("/api/lookup/{provider}/{value}")
+    @app.get("/api/lookup/{provider}/{value:path}")
     async def lookup_identifier(provider: str, value: str) -> JSONResponse:
         """Resolve one catalogue marking, normalizing it the way the producer does.
 
@@ -945,11 +954,13 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
             }
         )
 
-    @app.get("/api/node/{node_id}")
+    @app.get("/api/node/{node_id:path}")
     async def get_node_details(
         node_id: str,
         type: str = Query("artist"),
     ) -> JSONResponse:
+        if (node_id, type) in MOCK_SLASH_NAMED_NODES:
+            return JSONResponse(content=MOCK_SLASH_NAMED_NODES[node_id, type])
         details: dict[str, Any] = {
             "id": node_id,
             "name": "Radiohead",

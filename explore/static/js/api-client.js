@@ -152,14 +152,36 @@ class ApiClient {
     }
 
     /**
+     * The body of a 404 or 400 when it is the catalog's own answer about the record, else null.
+     *
+     * catalog-api says what it found in an `error` field ("Artist 'X' not found"). A bare
+     * `{"detail": "Not Found"}` is a route-level 404 instead: this service's own proxy refusing the
+     * path, or a catalog route that is not there. Nobody looked the record up, so that is a failure
+     * to report, never a statement that the record does not exist.
+     * @param {Response} response
+     * @returns {Promise<{error: string}|null>}
+     */
+    async _readCatalogAnswer(response) {
+        const body = await Promise.resolve(this._transport.readJson(response)).catch(() => null);
+        return body && typeof body.error === 'string' ? body : null;
+    }
+
+    /**
      * Get full details for a node.
+     *
+     * A 404 the catalog answered resolves to `{ notFound: true, error }`. Anything else that is not
+     * details, a 404 nobody looked behind included, resolves to null: the lookup did not happen.
      * @param {string} nodeId - Node ID
      * @param {string} type - Node type
-     * @returns {Promise<Object|null>} Node details
+     * @returns {Promise<Object|{notFound: true, error: string}|null>} Node details
      */
     async getNodeDetails(nodeId, type) {
         const params = new URLSearchParams({ type });
         const response = await this._transport.fetch(`/api/node/${encodeURIComponent(nodeId)}?${params}`);
+        if (response.status === 404) {
+            const answer = await this._readCatalogAnswer(response);
+            return answer ? { notFound: true, error: answer.error } : null;
+        }
         if (!response.ok) return null;
         return this._transport.readJson(response);
     }
@@ -329,7 +351,9 @@ class ApiClient {
      * that barcode", "that is not a namespace you can look up", and "the
      * service did not answer" — and only the first two are facts about their
      * record. The shape mirrors `findPath`, the other route whose 404 is an
-     * answer rather than a failure.
+     * answer rather than a failure. A 404 or 400 without the catalog's `error`
+     * is not one of those answers (see `_readCatalogAnswer`): nobody looked, so
+     * it resolves to null like any other failure.
      *
      * @param {string} provider - An alias namespace: barcode, catalog_number, matrix
      * @param {string} value - The identifier as the collector typed or scanned it
@@ -341,8 +365,8 @@ class ApiClient {
             `/api/lookup/${encodeURIComponent(provider)}/${encodeURIComponent(value)}`,
         );
         if (response.status === 404 || response.status === 400) {
-            const data = await this._transport.readJson(response);
-            return { notFound: true, error: data?.error || 'No release found for that identifier' };
+            const answer = await this._readCatalogAnswer(response);
+            return answer ? { notFound: true, error: answer.error } : null;
         }
         if (!response.ok) return null;
         return this._transport.readJson(response);
