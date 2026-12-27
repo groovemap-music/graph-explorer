@@ -1,6 +1,6 @@
 {
-  "contract_sha256": "924e3bb3819b9211c1e43405bcf62fc7588f53588307ac1a9f6b2272ede6c688",
-  "producer_commit": "af8b22b4dd3590c8957025d3eaaf0119ae5f894a",
+  "contract_sha256": "1dec5b43649ad1f75da323f5e2b60b3f202111a8b6e13f6a7ac78e8e60446f3e",
+  "producer_commit": "d6b67e30613fa42ed1460c9670b27924e9f9b536",
   "producer_repository": "https://github.com/groovemap-music/catalog-api",
   "version": 1
 }

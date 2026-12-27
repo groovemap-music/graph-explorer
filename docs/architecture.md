@@ -94,7 +94,7 @@ Outcome posts are fire-and-forget and never gate an interaction — see
 
 | Authority | Revision | Local evidence |
 | --- | --- | --- |
-| `catalog-api` graph-explorer route contract | `af8b22b4dd3590c8957025d3eaaf0119ae5f894a` (`routes.json` SHA-256 `924e3bb3819b9211c1e43405bcf62fc7588f53588307ac1a9f6b2272ede6c688`) | [`contracts/catalog-api/graph-explorer/v1/source.json`](../contracts/catalog-api/graph-explorer/v1/source.json) and [`routes.json`](../contracts/catalog-api/graph-explorer/v1/routes.json) |
+| `catalog-api` graph-explorer route contract | `d6b67e30613fa42ed1460c9670b27924e9f9b536` (`routes.json` SHA-256 `1dec5b43649ad1f75da323f5e2b60b3f202111a8b6e13f6a7ac78e8e60446f3e`) | [`contracts/catalog-api/graph-explorer/v1/source.json`](../contracts/catalog-api/graph-explorer/v1/source.json) and [`routes.json`](../contracts/catalog-api/graph-explorer/v1/routes.json) |
 | `python-libraries` runtime package | `a81314453ac6d72870d415567d0fac330e5a9278` | [`pyproject.toml`](../pyproject.toml) and `uv.lock` |
 | `design` generated brand assets | `46763e413dcd326a5b44e68a48b82bb9278b67eb` | [`explore/static/brand/source.json`](../explore/static/brand/source.json) |
 
