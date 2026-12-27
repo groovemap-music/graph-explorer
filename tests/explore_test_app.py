@@ -393,7 +393,34 @@ def taste_projection_response() -> dict[str, Any]:
 #             statuses wrappers are built in insights.py). catalog-api forwards them unchanged.
 # Errors are catalog-api's `{"error": ...}`. Move these shapes when either producer changes them.
 CREDITS_PERSON = "Ann Other"
+# A person whose name holds a slash, which catalog-api's `{name:path}` credits routes carry whole.
+CREDITS_SLASHED_PERSON = "AC/DC"
 CREDITS_PEOPLE: dict[str, dict[str, Any]] = {
+    CREDITS_SLASHED_PERSON: {
+        "profile": {
+            "name": CREDITS_SLASHED_PERSON,
+            "total_credits": 1,
+            "categories": ["production"],
+            "first_year": 1979,
+            "last_year": 1979,
+            "artist_id": None,
+            "artist_name": None,
+            "role_breakdown": [{"category": "production", "count": 1}],
+        },
+        "timeline": [{"year": 1979, "category": "production", "count": 1}],
+        "credits": [
+            {
+                "release_id": "r3",
+                "year": 1979,
+                "title": "Highway to Hell",
+                "artists": ["AC/DC"],
+                "labels": ["Atlantic"],
+                "role": "Producer",
+                "category": "production",
+            },
+        ],
+        "connections": [],
+    },
     CREDITS_PERSON: {
         "profile": {
             "name": CREDITS_PERSON,
@@ -1076,19 +1103,19 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
         found = [{"name": name, "score": 1.0} for name in CREDITS_PEOPLE if q.lower() in name.lower()][:limit]
         return JSONResponse(content={"results": found})
 
-    @app.get("/api/credits/person/{name}/profile")
+    @app.get("/api/credits/person/{name:path}/profile")
     async def credits_profile(name: str) -> JSONResponse:
         if name not in CREDITS_PEOPLE:
             return JSONResponse(content={"error": f"Person '{name}' not found"}, status_code=404)
         return JSONResponse(content=CREDITS_PEOPLE[name]["profile"])
 
-    @app.get("/api/credits/person/{name}/timeline")
+    @app.get("/api/credits/person/{name:path}/timeline")
     async def credits_timeline(name: str) -> JSONResponse:
         if name not in CREDITS_PEOPLE:
             return JSONResponse(content={"error": f"Person '{name}' not found"}, status_code=404)
         return JSONResponse(content={"name": name, "timeline": CREDITS_PEOPLE[name]["timeline"]})
 
-    @app.get("/api/credits/person/{name}")
+    @app.get("/api/credits/person/{name:path}")
     async def credits_person(name: str, limit: int = Query(500, ge=1, le=500), offset: int = Query(0, ge=0)) -> JSONResponse:
         if name not in CREDITS_PEOPLE:
             return JSONResponse(content={"error": f"Person '{name}' not found"}, status_code=404)
@@ -1235,7 +1262,7 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
             }
         )
 
-    @app.get("/api/collaborators/{artist_id}")
+    @app.get("/api/collaborators/{artist_id:path}")
     async def get_collaborators(
         artist_id: str,
         limit: int = Query(20, ge=1, le=100),
