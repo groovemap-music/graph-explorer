@@ -3,6 +3,23 @@
 All notable changes to this repository will be recorded here by Commitizen from
 Conventional Commits.
 
+## v0.10.1 (2026-12-26)
+
+### Release notes
+
+Upgrading from v0.10.0 is recommended. No setting or operator action changes.
+
+- **Names with a slash now open.** v0.10.0 refused every name with a slash, such as AC/DC, the genre Funk / Soul and the catalogue number WARP/123, and said the record did not exist. v0.10.1 opens them. A lookup the service refuses now says "Could not look that up" instead of claiming a miss.
+- **Traversal protection is unchanged.** A `.` or `..` segment is still refused in any encoding.
+- **Credits and collaborator lookups still refuse a slash** until a later catalog-api release.
+- **Collection and Wantlist columns line up at 1024 px and below.** Their body cells now carry the same column classes as their headers, so the narrow-screen layout no longer puts each cell under the wrong heading.
+- **The Credits leaderboard loads the category shown.** It used to load Mastering while the select showed Production.
+
+### Fix
+
+- **explore**: align release table cells and load the shown leaderboard
+- **proxy**: let a name with a slash through, and never tell a refusal as a miss
+
 ## v0.10.0 (2026-12-26)
 
 ### Release notes
