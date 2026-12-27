@@ -2221,8 +2221,20 @@ describe('ExploreApp helper methods', () => {
             expect(title.textContent).toBe('Radiohead');
         });
 
-        it('should show no details message when API returns null', async () => {
+        it('should say the lookup failed when the API returns null', async () => {
+            // null is a lookup that did not happen (e.g. the proxy refused AC/DC): never told as a miss.
             window.apiClient.getNodeDetails.mockResolvedValue(null);
+
+            const app = new ExploreApp();
+            await app._onNodeClick('AC/DC', 'artist');
+
+            const body = document.getElementById('infoPanelBody');
+            expect(body.textContent).toContain('Could not look that up');
+            expect(body.textContent).not.toContain('No details available');
+        });
+
+        it('should show no details message when the catalog answers that the node is not there', async () => {
+            window.apiClient.getNodeDetails.mockResolvedValue({ notFound: true, error: "Artist 'Unknown' not found" });
 
             const app = new ExploreApp();
             await app._onNodeClick('Unknown', 'artist');

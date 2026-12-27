@@ -44,6 +44,25 @@ def test_promoted_contract_declares_every_operation_it_lists() -> None:
         ("GET", "credits/person/x/y/profile", False),
         ("GET", "admin/users", False),
         ("GET", "", False),
+        # The path is matched as sent, so an encoded slash stays inside its segment...
+        ("GET", "node/AC%2FDC", True),
+        ("GET", "node/Funk%20%2F%20Soul", True),
+        ("GET", "lookup/catalog_number/WARP%2F123", True),
+        # ...and a `{name:path}` value may also be sent as several segments, as catalog-api routes it.
+        ("GET", "lookup/catalog_number/WARP/123", True),
+        ("GET", "node/a/b/c", True),
+        ("GET", "node/AC%2FDC/", False),
+        ("GET", "node/a//b", False),
+        ("GET", "lookup/catalog_number", False),
+        # A literal must decode to itself, and a `{name}` may not hold a slash, encoded or not.
+        ("GET", "n%6Fde/AC%2FDC", True),
+        ("GET", "node%2FAC", False),
+        ("GET", "credits/person/AC%2FDC", False),
+        ("GET", "credits/person/x%2Fprofile", False),
+        ("GET", "credits/person/x%2fprofile", False),
+        ("GET", "lookup/catalog%2Fnumber/WARP", False),
+        ("GET", "credits/person/%2F", False),
+        ("PATCH", "node/AC%2FDC", False),
     ],
 )
 def test_allows_only_declared_method_and_path_pairs(method: str, path: str, expected: bool) -> None:
@@ -52,6 +71,8 @@ def test_allows_only_declared_method_and_path_pairs(method: str, path: str, expe
         ("GET", "/api/credits/person/{name}"),
         ("GET", "/api/credits/person/{name}/profile"),
         ("PUT", "/api/user/consent/{purpose}"),
+        ("GET", "/api/node/{node_id:path}"),
+        ("GET", "/api/lookup/{provider}/{value:path}"),
     )
     assert contract.allows(method, path) is expected
 
@@ -63,6 +84,7 @@ def test_allows_only_declared_method_and_path_pairs(method: str, path: str, expe
         ({"method": "GET", "path": "/api/a//b"}, "empty segment"),
         ({"method": "GET", "path": "/api/a/"}, "empty segment"),
         ({"method": "get", "path": "/api/a"}, "invalid method"),
+        ({"method": "GET", "path": "/api/a/{rest:path}/b"}, "before its last segment"),
     ],
 )
 def test_rejects_a_malformed_contract(operation: dict[str, str], message: str) -> None:

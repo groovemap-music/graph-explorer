@@ -1282,7 +1282,11 @@ describe('search pane', () => {
 
             await submit('5012394144777');
 
-            expect(document.getElementById('searchResults').textContent).toContain('An error occurred');
+            const text = document.getElementById('searchResults').textContent;
+            expect(text).toContain('Could not look that up');
+            // Nobody looked, so nothing is said about the record.
+            expect(text).not.toContain('No release');
+            expect(document.querySelector('.search-no-results')).toBeNull();
         });
 
         it('survives a network-level rejection', async () => {
@@ -1291,7 +1295,7 @@ describe('search pane', () => {
 
             await submit('5012394144777');
 
-            expect(document.getElementById('searchResults').textContent).toContain('An error occurred');
+            expect(document.getElementById('searchResults').textContent).toContain('Could not look that up');
             expect(document.getElementById('searchLoading').classList.contains('active')).toBe(false);
         });
 

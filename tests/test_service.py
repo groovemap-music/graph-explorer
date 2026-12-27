@@ -283,6 +283,18 @@ def test_proxy_streams_sse_and_closes_upstream(test_client: TestClient) -> None:
         "/api/%2e/search",
         "/api/%252e%252e/metrics",
         "/api/a%5c..%5cmetrics",
+        # An encoded slash beside a dot segment, on the routes whose parameter may hold a slash.
+        "/api/node/AC%2F..%2F..%2Fmetrics",
+        "/api/node/AC%2F%2e%2e%2F%2e%2e%2Fmetrics",
+        "/api/node/AC%2F%2E%2E",
+        "/api/node/%2F.",
+        "/api/lookup/catalog_number/WARP%2F..%2F..%2F..%2Fmetrics",
+        # Double encoding, still beside an encoded slash.
+        "/api/node/AC%252F%252e%252e%252Fmetrics",
+        "/api/lookup/catalog_number/WARP%252F..%252Fmetrics",
+        # Backslashes, still beside an encoded slash.
+        "/api/node/AC%2F..%5Cmetrics",
+        "/api/lookup/catalog_number/WARP%5C..%2F..%2Fmetrics",
     ],
 )
 def test_proxy_refuses_dot_segment_paths_without_calling_upstream(test_client: TestClient, method: str, path: str) -> None:
@@ -306,6 +318,52 @@ def test_proxy_refuses_built_request_outside_upstream_api(test_client: TestClien
     assert response.status_code == 404
     assert response.json() == {"detail": "Not Found"}
     client.send.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "built",
+    [
+        "http://catalog-api.invalid:8004/api/node/AC%2F..%2F..%2Fmetrics",
+        "http://catalog-api.invalid:8004/api/node/AC%2F%2e%2e",
+        "http://catalog-api.invalid:8004/metrics%2F..%2Fapi%2Fnode",
+    ],
+)
+def test_proxy_refuses_a_built_slash_request_that_escapes_upstream_api(test_client: TestClient, built: str) -> None:
+    # The backstop holds for the routes that take a slash: a built URL whose encoded slash sits
+    # beside a dot segment, or which is not under `/api/` at all, is never sent.
+    client, _ = _buffered_client()
+    client.build_request = MagicMock(return_value=httpx.Request("GET", built))
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.get("/api/node/AC%2FDC?type=artist")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    client.send.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/node/AC%2F..%2Fmetrics", "/api/node/AC%2F%2e%2e%2Fmetrics", "/api/node/AC%252F%252e%252e", "/api/node/AC%2F..%5Cmetrics"],
+)
+def test_proxy_checks_dot_segments_before_the_contract(test_client: TestClient, path: str) -> None:
+    # Whatever a `{name:path}` parameter may span, the contract is never what lets a dot segment
+    # through: the traversal check refuses it first, so a contract that allowed everything changes nothing.
+    client, sent = _recording_client()
+    permissive = MagicMock(spec=RouteContract)
+    permissive.allows.return_value = True
+    with patch.object(service, "_get_http_client", return_value=client), patch.object(service, "_route_contract", permissive):
+        response = test_client.get(path)
+    assert response.status_code == 404
+    assert sent == []
+    permissive.allows.assert_not_called()
+
+
+def test_proxy_refuses_a_path_it_cannot_read_as_sent(test_client: TestClient) -> None:
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client), patch.object(service, "raw_api_path", return_value=None):
+        response = test_client.get("/api/search")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    assert sent == []
 
 
 @pytest.mark.parametrize(
@@ -363,9 +421,26 @@ def test_proxy_forwards_every_contract_operation(test_client: TestClient, method
         ("GET", "/api/Search"),
         ("GET", "/api/node"),
         ("GET", "/api/node/"),
-        ("GET", "/api/node/1/extra"),
+        ("GET", "/api/collaborators/1/extra"),
         ("GET", "/api/credits/person/a%2Fb"),
         ("GET", "/api/credits/person//profile"),
+        ("GET", "/api/node/AC%2FDC/"),
+        ("GET", "/api/node/AC%2FDC//x"),
+        ("GET", "/api/lookup/catalog_number"),
+        # An encoded slash in a literal segment is not that literal.
+        ("GET", "/api/node%2FAC"),
+        ("GET", "/api/admin%2Fusers"),
+        # A `{name}` parameter is one segment upstream, so it may not hold an encoded slash: the
+        # upstream would split it and route `X%2Fprofile` to the profile operation instead.
+        ("GET", "/api/credits/person/AC%2FDC"),
+        ("GET", "/api/credits/person/X%2Fprofile"),
+        ("GET", "/api/collaborators/AC%2FDC"),
+        ("GET", "/api/lookup/catalog%2Fnumber/WARP%2F123"),
+        # A method the slash-taking operations do not declare, with and without a dot segment.
+        ("PATCH", "/api/node/AC%2FDC"),
+        ("DELETE", "/api/lookup/catalog_number/WARP%2F123"),
+        ("POST", "/api/node/AC%2F..%2Fadmin"),
+        ("GET", "/api/admin%2F..%2Fusers"),
     ],
 )
 def test_proxy_refuses_operations_outside_the_contract_without_calling_upstream(test_client: TestClient, method: str, path: str) -> None:
@@ -390,6 +465,67 @@ def test_proxy_keeps_an_encoded_query_delimiter_inside_the_path(test_client: Tes
     assert upstream.url.raw_path == b"/api/credits/person/a%3Fadmin%3D1%23frag?limit=5"
     assert dict(upstream.url.params) == {"limit": "5"}
     assert upstream.url.fragment == ""
+
+
+# The operations whose last parameter catalog-api declares `{name:path}`, read from the promoted
+# contract itself, so a newly promoted one is covered here without anyone listing it.
+SLASH_OPERATIONS = sorted({(method, path) for method, path in CONTRACT_OPERATIONS if path.endswith(":path}")})
+ONE_SEGMENT_OPERATIONS = sorted({(method, path) for method, path in CONTRACT_OPERATIONS if re.search(r"\{[^}:]+\}", path)})
+
+
+def test_the_promoted_contract_says_which_parameters_may_hold_a_slash() -> None:
+    # catalog-api v0.20.0 (d6b67e3) declares exactly these two routes `{name:path}`. Credits and
+    # collaborators do not take a slash yet, so they stay one segment.
+    assert {path for _, path in SLASH_OPERATIONS} == {"/api/node/{node_id:path}", "/api/lookup/{provider}/{value:path}"}
+    assert ("GET", "/api/credits/person/{name}") in ONE_SEGMENT_OPERATIONS
+
+
+def _with_slash(path: str) -> str:
+    """The template with its `{name:path}` value holding an encoded slash, and its others filled in."""
+    return re.sub(r"\{[^}:]+:path\}", "AC%2FDC", re.sub(r"\{[^}:]+\}", "value-1", path))
+
+
+@pytest.mark.parametrize(("method", "path"), SLASH_OPERATIONS)
+def test_proxy_forwards_a_slash_to_every_operation_that_takes_one(test_client: TestClient, method: str, path: str) -> None:
+    sent_path = _with_slash(path)
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.request(method, sent_path)
+    assert response.status_code == 200
+    # Forwarded still encoded, inside the one segment it was sent in.
+    [upstream] = sent
+    assert (upstream.method, upstream.url.raw_path) == (method, sent_path.encode())
+
+
+@pytest.mark.parametrize(("method", "path"), ONE_SEGMENT_OPERATIONS)
+def test_proxy_refuses_a_slash_in_a_one_segment_parameter(test_client: TestClient, method: str, path: str) -> None:
+    # Upstream would split the value and route the request on one segment too many.
+    sent_path = re.sub(r"\{[^}:]+\}", "AC%2FDC", path, count=1)
+    sent_path = re.sub(r"\{[^}:]+(:path)?\}", "value-1", sent_path)
+    client, sent = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.request(method, sent_path)
+    assert response.status_code == 404
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("sent", "upstream"),
+    [
+        # The judge's evidence: each of these was refused with 404 before catalog-api was asked.
+        ("/api/node/AC%2FDC?type=artist", b"/api/node/AC%2FDC?type=artist"),
+        ("/api/node/Funk%20%2F%20Soul?type=genre", b"/api/node/Funk%20%2F%20Soul?type=genre"),
+        ("/api/lookup/catalog_number/WARP%2F123", b"/api/lookup/catalog_number/WARP%2F123"),
+        # Sent as two segments, a `{name:path}` value reaches catalog-api the same way it was sent.
+        ("/api/lookup/catalog_number/WARP/123", b"/api/lookup/catalog_number/WARP/123"),
+    ],
+)
+def test_proxy_forwards_a_name_with_a_slash_still_encoded(test_client: TestClient, sent: str, upstream: bytes) -> None:
+    client, requests = _recording_client()
+    with patch.object(service, "_get_http_client", return_value=client):
+        response = test_client.get(sent)
+    assert response.status_code == 200
+    assert [request.url.raw_path for request in requests] == [upstream]
 
 
 def test_proxy_contract_is_the_promoted_contract() -> None:

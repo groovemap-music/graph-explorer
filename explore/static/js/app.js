@@ -1657,10 +1657,12 @@ class ExploreApp {
         const details = await window.apiClient.getNodeDetails(nodeId, type);
         // Discard stale response if a newer click has occurred
         if (requestId !== this._nodeClickRequestId) return;
-        if (!details) {
+        // A miss the catalog answered is a fact about the record; a null is a lookup that did not
+        // happen (no answer, or a path refused before the catalog was asked), and says so.
+        if (!details || details.notFound) {
             const noDataP = document.createElement('p');
             noDataP.className = 'text-text-mid';
-            noDataP.textContent = 'No details available';
+            noDataP.textContent = details ? 'No details available' : 'Could not look that up. Please try again.';
             body.replaceChildren(noDataP);
             return;
         }

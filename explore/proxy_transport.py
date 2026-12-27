@@ -44,19 +44,21 @@ STREAMING_PATHS = frozenset({"nlq/query"})
 SKIP_RESPONSE_HEADERS = frozenset({"content-encoding", "transfer-encoding", "content-length"})
 DOT_SEGMENTS = frozenset({".", ".."})
 # Bound on repeated percent-decoding: a path still changing after this many passes is refused.
-MAX_PATH_DECODE_PASSES = 4
+# The proxy checks the raw path, so the first pass is the encoding the client sent.
+MAX_PATH_DECODE_PASSES = 5
 _SEGMENT_SEPARATORS = re.compile(r"[/\\]")
 
 
 def has_dot_segment(path: str) -> bool:
     """Whether `path` could resolve outside where it was written once decoded.
 
-    The proxy route receives the already-decoded `{path:path}`, so `%2e%2e` arrives as
-    `..`, and httpx then collapses `/api/../x` to `/x` when it builds the upstream URL.
-    A double-encoded `%252e%252e` arrives as `%2e%2e`, which httpx sends verbatim for the
-    upstream to decode. Decode until the path is stable and refuse any `.` or `..` segment,
-    splitting on backslashes too because some servers treat them as separators. A path that
-    has not settled within MAX_PATH_DECODE_PASSES is refused as well.
+    The proxy checks the raw path the client sent, before the route contract is matched, so what
+    a `{name:path}` parameter may span never decides whether a dot segment is let through. `%2e%2e`
+    is `..` after one pass, and `AC%2F..%2Fmetrics` is `AC/../metrics`, which httpx would collapse
+    when it builds the upstream URL. A double-encoded `%252e%252e` decodes to `%2e%2e`, which the
+    upstream would decode once more. Decode until the path is stable and refuse any `.` or `..`
+    segment, splitting on backslashes too because some servers treat them as separators. A path
+    that has not settled within MAX_PATH_DECODE_PASSES is refused as well.
     """
     decoded = path
     for _ in range(MAX_PATH_DECODE_PASSES):
@@ -98,16 +100,35 @@ def forwarded_headers(request: Request) -> dict[str, str]:
     return headers
 
 
-def encode_path(path: str) -> str:
-    """Percent-encode each segment of the decoded route path for the upstream URL.
+def raw_api_path(request: Request, path: str) -> str | None:
+    """The part of the request path after `/api/` exactly as the client sent it, still encoded.
 
-    The route receives `{path:path}` already decoded, so a `%3F` or `%23` the client sent arrives
-    as `?` or `#`. Interpolated as-is into the upstream URL, httpx read it as the start of a query
-    or fragment and cut the path there: `/api/foo%3Fadmin=1` reached the upstream as `/api/foo`.
-    Encoding every segment keeps the path whole; the upstream decodes it back to the same segments
-    the route saw and the contract was checked against.
+    The route's `{path:path}` is decoded, so `AC%2FDC` arrives there as `AC/DC` and cannot be told
+    from two segments. The ASGI scope's `raw_path` keeps the encoding. Its `/api/` prefix may itself
+    be encoded or sit under a root path, so the split is the first one whose rest decodes to the
+    routed `path`. A server that gives no `raw_path` gets the decoded path re-encoded segment by
+    segment, which is what this proxy did before it read the raw path.
     """
-    return "/".join(quote(segment, safe="") for segment in path.split("/"))
+    raw = request.scope.get("raw_path")
+    if not isinstance(raw, bytes):
+        return "/".join(quote(segment, safe="") for segment in path.split("/"))
+    segments = raw.decode("latin-1").split("/")
+    for index in range(1, len(segments)):
+        prefix, rest = "/".join(segments[:index]), "/".join(segments[index:])
+        if unquote(prefix).endswith("/api") and unquote(rest) == path:
+            return rest
+    return None
+
+
+def encode_raw_path(raw_path: str) -> str:
+    """Percent-encode each raw segment afresh for the upstream URL, keeping an encoded `/` encoded.
+
+    Each segment is decoded and encoded again with nothing left safe. A `%2F` therefore reaches
+    catalog-api as `%2F`, inside the segment the contract was matched against. A `%3F` or `%23`
+    stays encoded too: sent as `?` or `#`, httpx read it as the start of a query or fragment and cut
+    the path there, so `/api/foo%3Fadmin=1` reached the upstream as `/api/foo`.
+    """
+    return "/".join(quote(unquote(segment), safe="") for segment in raw_path.split("/"))
 
 
 class RequestBodyTooLargeError(Exception):
@@ -136,10 +157,12 @@ async def read_limited_body(request: Request, limit: int = MAX_REQUEST_BODY_BYTE
     return bytes(body)
 
 
-async def build_upstream_request(client: httpx.AsyncClient, path: str, request: Request) -> httpx.Request:
+async def build_upstream_request(client: httpx.AsyncClient, raw_path: str, request: Request) -> httpx.Request:
+    """The upstream request for `/api/{raw_path}`, where `raw_path` is still percent-encoded."""
+    path = unquote(raw_path)
     return client.build_request(
         method=request.method,
-        url=f"/api/{encode_path(path)}",
+        url=f"/api/{encode_raw_path(raw_path)}",
         params=httpx.QueryParams(tuple(request.query_params.multi_items())),
         content=await read_limited_body(request),
         headers=forwarded_headers(request),

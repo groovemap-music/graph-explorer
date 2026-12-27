@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 
 # Where the wheel carries the contract (see `[tool.hatch.build.targets.wheel.force-include]`).
@@ -19,8 +21,18 @@ PACKAGED_CONTRACT = Path(__file__).resolve().parent / "contract" / "routes.json"
 SOURCE_CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "catalog-api" / "graph-explorer" / "v1" / "routes.json"
 API_PREFIX = "/api/"
 
-# A path template is a tuple of segments: a literal string, or None for a `{parameter}`.
-type Template = tuple[str | None, ...]
+
+class Parameter(Enum):
+    """A `{parameter}` segment of a path template, by what catalog-api's router lets it hold."""
+
+    # `{name}`: exactly one segment, so its value never holds a `/`.
+    SEGMENT = "segment"
+    # `{name:path}`: the rest of the path, one or more segments, so its value may hold a `/`.
+    PATH = "path"
+
+
+# A path template is a tuple of segments: a literal string, or the kind of `{parameter}` it is.
+type Template = tuple[str | Parameter, ...]
 
 
 def contract_path() -> Path:
@@ -32,6 +44,13 @@ def contract_path() -> Path:
     raise FileNotFoundError(msg)
 
 
+def _segment(segment: str) -> str | Parameter:
+    if not (segment.startswith("{") and segment.endswith("}")):
+        return segment
+    # Starlette's other convertors (`int`, `float`, `uuid`, `str`) all stop at a `/`.
+    return Parameter.PATH if segment.endswith(":path}") else Parameter.SEGMENT
+
+
 def _template(path: str) -> Template:
     if not path.startswith(API_PREFIX):
         msg = f"contract path {path!r} is not under {API_PREFIX}"
@@ -40,13 +59,39 @@ def _template(path: str) -> Template:
     if any(not segment for segment in segments):
         msg = f"contract path {path!r} has an empty segment"
         raise ValueError(msg)
-    return tuple(None if segment.startswith("{") and segment.endswith("}") else segment for segment in segments)
+    template = tuple(_segment(segment) for segment in segments)
+    # catalog-api only declares `{name:path}` last; anywhere else its extent would be ambiguous.
+    if Parameter.PATH in template[:-1]:
+        msg = f"contract path {path!r} has a {{name:path}} parameter before its last segment"
+        raise ValueError(msg)
+    return template
 
 
-def _matches(template: Template, segments: list[str]) -> bool:
-    return len(template) == len(segments) and all(
-        bool(segment) if expected is None else segment == expected for expected, segment in zip(template, segments, strict=True)
-    )
+def _matches(template: Template, raw_segments: list[str]) -> bool:
+    """Whether the raw (still percent-encoded) segments are what catalog-api routes to `template`.
+
+    catalog-api decodes the forwarded path before it routes, so a literal must equal the decoded
+    segment, a `{name}` must not decode to anything holding a `/` (catalog-api would split it and
+    route the request somewhere else), and only a trailing `{name:path}` may take a `/`, sent
+    either encoded inside one segment or as several segments.
+    """
+    if template and template[-1] is Parameter.PATH:
+        fixed, rest = template[:-1], raw_segments[len(template) - 1 :]
+        if not rest or not all(rest):
+            return False
+        raw_segments = raw_segments[: len(fixed)]
+    else:
+        fixed = template
+    if len(fixed) != len(raw_segments):
+        return False
+    for expected, raw in zip(fixed, raw_segments, strict=True):
+        decoded = unquote(raw)
+        if expected is Parameter.SEGMENT:
+            if not decoded or "/" in decoded:
+                return False
+        elif decoded != expected:
+            return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -73,11 +118,12 @@ class RouteContract:
     def load(cls, path: Path | None = None) -> RouteContract:
         return cls.from_document(json.loads((path or contract_path()).read_text()))
 
-    def allows(self, method: str, path: str) -> bool:
-        """Whether `method` on `/api/{path}` is a declared operation.
+    def allows(self, method: str, raw_path: str) -> bool:
+        """Whether `method` on `/api/{raw_path}` is a declared operation.
 
-        `path` is the decoded path after `/api/`, which is also what `catalog-api` routes on once
-        it decodes the forwarded URL, so a `{parameter}` matches exactly one non-empty segment there.
+        `raw_path` is the path after `/api/` as the client sent it, still percent-encoded, so an
+        encoded `/` (`AC%2FDC`) stays inside the segment it was sent in. Matching the decoded path
+        instead saw one segment too many and refused every name with a slash in it.
         """
-        segments = path.split("/")
+        segments = raw_path.split("/")
         return any(_matches(template, segments) for template in self.templates.get(method, ()))

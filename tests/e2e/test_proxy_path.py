@@ -10,6 +10,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.sse import complete_events
+from tests.explore_test_app import MOCK_SLASHED_CATALOG_NUMBER
 
 
 @pytest.mark.e2e
@@ -76,3 +77,50 @@ def test_the_ask_pill_answers_through_the_proxy(page: Page, explore_url: str) ->
     field.press("Enter")
 
     expect(page.locator('[data-testid="nlq-pill-answer"]')).to_contain_text("Mock graph answer", timeout=15_000)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("name", "node_type"), [("AC/DC", "artist"), ("Funk / Soul", "genre")])
+def test_a_node_with_a_slash_in_its_name_opens_through_the_proxy(page: Page, explore_url: str, name: str, node_type: str) -> None:
+    # The browser sends the slash as %2F. The proxy used to match the decoded path, see one segment
+    # too many and refuse it before the catalog was asked; the panel then read "No details available".
+    page.goto(explore_url)
+    with page.expect_response(lambda r: "/api/node/" in r.url) as answered:
+        page.evaluate("([name, type]) => window.exploreApp._onNodeClick(name, type)", [name, node_type])
+    assert answered.value.status == 200
+    expect(page.locator("#infoPanelTitle")).to_have_text(name, timeout=5000)
+    expect(page.locator("#infoPanelBody")).not_to_contain_text("No details available")
+
+
+@pytest.mark.e2e
+def test_a_catalogue_number_with_a_slash_resolves_through_the_proxy(page: Page, explore_url: str) -> None:
+    page.goto(explore_url)
+    page.locator('.nav-link[data-pane="search"]').click()
+    page.locator('[data-search-mode="catalog_number"]').click()
+
+    page.locator("#searchPaneInput").fill(MOCK_SLASHED_CATALOG_NUMBER)
+    with page.expect_response(lambda r: "/api/lookup/" in r.url) as answered:
+        page.locator("#searchPaneInput").press("Enter")
+    assert answered.value.status == 200
+
+    cards = page.locator(".search-result-card")
+    expect(cards.first).to_be_visible(timeout=10_000)
+    expect(cards.first.locator(".search-result-name")).to_have_text("Never Gonna Give You Up")
+    expect(cards.first.locator(".search-resolved-by")).to_have_text("resolved by catalogue number")
+
+
+@pytest.mark.e2e
+def test_a_lookup_the_proxy_refuses_is_not_told_as_a_missing_record(page: Page, explore_url: str) -> None:
+    # A dot segment beside the slash is refused by the proxy itself, so nobody looked the record up.
+    page.goto(explore_url)
+    page.locator('.nav-link[data-pane="search"]').click()
+    page.locator('[data-search-mode="catalog_number"]').click()
+
+    page.locator("#searchPaneInput").fill("WARP/..")
+    with page.expect_response(lambda r: "/api/lookup/" in r.url) as answered:
+        page.locator("#searchPaneInput").press("Enter")
+    assert answered.value.status == 404
+
+    results = page.locator("#searchResults")
+    expect(results).to_contain_text("Could not look that up", timeout=10_000)
+    expect(results).not_to_contain_text("No release")

@@ -8,17 +8,18 @@ from explore.proxy_transport import (
     MAX_REQUEST_BODY_BYTES,
     RequestBodyTooLargeError,
     build_upstream_request,
-    encode_path,
+    encode_raw_path,
     forwarded_headers,
     has_dot_segment,
     is_within_upstream_api,
+    raw_api_path,
     read_limited_body,
     response_headers,
 )
 from explore.runtime_config import RuntimeConfig
 
 
-def _request(*, query: bytes = b"", headers: list[tuple[bytes, bytes]] | None = None) -> Request:
+def _request(*, query: bytes = b"", headers: list[tuple[bytes, bytes]] | None = None, raw_path: bytes | None = None) -> Request:
     async def receive() -> dict[str, object]:
         return {"type": "http.request", "body": b"payload", "more_body": False}
 
@@ -32,6 +33,7 @@ def _request(*, query: bytes = b"", headers: list[tuple[bytes, bytes]] | None = 
             "scheme": "https",
             "client": ("203.0.113.10", 4444),
             "server": ("example.test", 443),
+            **({} if raw_path is None else {"raw_path": raw_path}),
         },
         receive,
     )
@@ -104,6 +106,14 @@ def test_response_headers_strip_transport_owned_metadata() -> None:
         ("%252e%252e/metrics", True),
         ("a\\..\\metrics", True),
         ("%2525252e", True),
+        # An encoded slash beside a dot segment: one decoding pass makes it a segment of its own.
+        ("node/AC%2F..%2Fmetrics", True),
+        ("node/AC%2F.", True),
+        ("node/AC%2F%2e%2e%2Fmetrics", True),
+        ("node/AC%252F%252e%252e", True),
+        ("node/AC%2F..%5Cmetrics", True),
+        ("node/AC%2FDC", False),
+        ("lookup/catalog_number/WARP%2F123", False),
     ],
 )
 def test_has_dot_segment_decodes_before_checking(path: str, expected: bool) -> None:
@@ -127,20 +137,53 @@ def test_is_within_upstream_api_requires_the_base_api_prefix(upstream_base: str,
 
 
 @pytest.mark.parametrize(
-    ("path", "encoded"),
+    ("raw", "encoded"),
     [
         ("search", "search"),
-        ("credits/person/a?admin=1#frag", "credits/person/a%3Fadmin%3D1%23frag"),
-        ("credits/person/Björk", "credits/person/Bj%C3%B6rk"),
-        ("credits/person/a b+c&d;e", "credits/person/a%20b%2Bc%26d%3Be"),
-        ("credits/person/%2e%2e", "credits/person/%252e%252e"),
+        ("credits/person/a%3Fadmin=1%23frag", "credits/person/a%3Fadmin%3D1%23frag"),
+        ("credits/person/Bj%C3%B6rk", "credits/person/Bj%C3%B6rk"),
+        ("credits/person/a%20b+c&d;e", "credits/person/a%20b%2Bc%26d%3Be"),
+        ("credits/person/%252e%252e", "credits/person/%252e%252e"),
+        # An encoded slash stays encoded, inside the segment it was sent in.
+        ("node/AC%2FDC", "node/AC%2FDC"),
+        ("node/AC%2fDC", "node/AC%2FDC"),
+        ("node/Funk%20%2F%20Soul", "node/Funk%20%2F%20Soul"),
+        ("lookup/catalog_number/WARP%2F123", "lookup/catalog_number/WARP%2F123"),
     ],
 )
-def test_encode_path_keeps_each_segment_whole(path: str, encoded: str) -> None:
-    assert encode_path(path) == encoded
+def test_encode_raw_path_keeps_each_segment_whole(raw: str, encoded: str) -> None:
+    assert encode_raw_path(raw) == encoded
     request = httpx.AsyncClient(base_url="http://catalog-api.invalid:8004").build_request("GET", f"/api/{encoded}")
-    assert request.url.path == f"/api/{path}"
+    assert request.url.raw_path == f"/api/{encoded}".encode()
     assert request.url.query == b""
+
+
+@pytest.mark.parametrize(
+    ("raw_path", "path", "expected"),
+    [
+        (b"/api/node/AC%2FDC", "node/AC/DC", "node/AC%2FDC"),
+        (b"/api/search", "search", "search"),
+        # An encoded prefix, a root path, and `api` inside the parameter all split at the route's `/api/`.
+        (b"/%61pi/node/AC%2FDC", "node/AC/DC", "node/AC%2FDC"),
+        (b"/explore/api/node/AC%2FDC", "node/AC/DC", "node/AC%2FDC"),
+        (b"/api/node/x%2Fapi/y", "node/x/api/y", "node/x%2Fapi/y"),
+        # A raw path that does not decode to the routed path is not read as anything.
+        (b"/api/node/other", "node/AC/DC", None),
+    ],
+)
+def test_raw_api_path_is_the_routed_path_as_sent(raw_path: bytes, path: str, expected: str | None) -> None:
+    assert raw_api_path(_request(raw_path=raw_path), path) == expected
+
+
+def test_raw_api_path_without_a_raw_path_reencodes_the_decoded_path() -> None:
+    assert raw_api_path(_request(), "credits/person/a?b") == "credits/person/a%3Fb"
+
+
+@pytest.mark.asyncio
+async def test_build_upstream_request_forwards_an_encoded_slash_still_encoded() -> None:
+    async with httpx.AsyncClient(base_url="http://catalog") as client:
+        upstream = await build_upstream_request(client, "node/AC%2FDC", _request(query=b"type=artist"))
+    assert upstream.url.raw_path == b"/api/node/AC%2FDC?type=artist"
 
 
 def _body_request(chunks: list[bytes], headers: list[tuple[bytes, bytes]]) -> tuple[Request, list[int]]:

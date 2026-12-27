@@ -405,6 +405,18 @@ describe('ApiClient', () => {
             expect(result.error).toContain('Invalid provider');
         });
 
+        it.each([
+            [404, { detail: 'Not Found' }],
+            [404, {}],
+            [400, { detail: 'Bad Request' }],
+        ])('should return null, not a miss, for a %i without the catalog\'s error', async (status, body) => {
+            // The proxy's own refusal (WARP/123 before slashes were let through) carries no `error`:
+            // nobody looked the record up, so it is not reported as "No release found".
+            vi.stubGlobal('fetch', async () => ({ ok: false, status, json: async () => body }));
+
+            expect(await window.apiClient.lookup('catalog_number', 'WARP/123')).toBeNull();
+        });
+
         it('should return null when the service does not answer', async () => {
             vi.stubGlobal('fetch', async () => ({ ok: false, status: 503, json: async () => ({ error: 'Service not ready' }) }));
 
@@ -940,12 +952,32 @@ describe('ApiClient', () => {
 
         it('should return null on HTTP error', async () => {
             const mockFetch = createMockFetch({
-                '/api/node/': { status: 404 },
+                '/api/node/': { status: 500 },
             });
             vi.stubGlobal('fetch', mockFetch);
 
             const result = await window.apiClient.getNodeDetails('Unknown', 'artist');
             expect(result).toBeNull();
+        });
+
+        it('should report a 404 the catalog answered as a miss', async () => {
+            vi.stubGlobal('fetch', async () => ({ ok: false, status: 404, json: async () => ({ error: "Artist 'Unknown' not found" }) }));
+
+            const result = await window.apiClient.getNodeDetails('Unknown', 'artist');
+            expect(result).toEqual({ notFound: true, error: "Artist 'Unknown' not found" });
+        });
+
+        it.each([
+            ['the proxy refused the path', { detail: 'Not Found' }],
+            ['the body is not JSON', null],
+        ])('should return null, not a miss, for a 404 nobody looked behind (%s)', async (_why, body) => {
+            vi.stubGlobal('fetch', async () => ({
+                ok: false,
+                status: 404,
+                json: async () => { if (body === null) throw new SyntaxError('not JSON'); return body; },
+            }));
+
+            expect(await window.apiClient.getNodeDetails('AC/DC', 'artist')).toBeNull();
         });
     });
 

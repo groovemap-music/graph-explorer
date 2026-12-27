@@ -315,9 +315,11 @@
         resultsEl.textContent = '';
 
         if (!data) {
+            // Nobody looked: the service did not answer, or the path was refused before the
+            // catalog was asked. Never told as a miss, which is a statement about the record.
             const msg = document.createElement('p');
             msg.className = 'text-text-mid text-center py-8';
-            msg.textContent = 'An error occurred. Please try again.';
+            msg.textContent = 'Could not look that up. Please try again.';
             resultsEl.appendChild(msg);
             setVisible(resultsEl, true);
             return;

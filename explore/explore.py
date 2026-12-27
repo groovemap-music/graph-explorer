@@ -43,6 +43,7 @@ from explore.proxy_transport import (
     is_streaming_path,
     is_within_upstream_api,
     proxy_timeout,
+    raw_api_path,
     response_headers,
 )
 from explore.route_contract import RouteContract
@@ -299,20 +300,27 @@ async def proxy_api(path: str, request: Request) -> Response:
     disabled; every other response is still read fully and returned as before.
     """
     start = time.perf_counter()
-    # The route sees the decoded path, so `/api/%2e%2e/metrics` arrives as `../metrics` and
-    # httpx would collapse `/api/../metrics` to the upstream's `/metrics`. Anything with a dot
-    # segment is not a Catalog API path: answer as an unknown route would, and never send it.
-    if has_dot_segment(path):
-        logger.warning("⚠️ Proxy refused a dot-segment path", path=path)
+    # The route sees the decoded path, so `AC%2FDC` arrives as `AC/DC` and `%2e%2e` as `..`. Every
+    # check below reads the path as the client sent it instead, so an encoded `/` stays inside its
+    # own segment, and the request is forwarded with it still encoded.
+    raw_path = raw_api_path(request, path)
+    if raw_path is None:
+        logger.warning("⚠️ Proxy refused a path it could not read as sent", path=path)
+        return _not_found()
+    # Dot segments first, in any encoding and whatever a `{name:path}` parameter may span: httpx
+    # would collapse `/api/../metrics` to the upstream's `/metrics`. Anything with a dot segment is
+    # not a Catalog API path: answer as an unknown route would, and never send it.
+    if has_dot_segment(raw_path):
+        logger.warning("⚠️ Proxy refused a dot-segment path", path=raw_path)
         return _not_found()
     # Only the operations the promoted catalog-api contract declares are forwarded; the rest of
     # the upstream `/api/` tree (admin, internal, methods the browser never sends) is not public.
-    if not _route_contract.allows(request.method, path):
-        logger.info("🚫 Proxy refused an operation outside the Catalog API contract", method=request.method, path=path)
+    if not _route_contract.allows(request.method, raw_path):
+        logger.info("🚫 Proxy refused an operation outside the Catalog API contract", method=request.method, path=raw_path)
         return _not_found()
     client = _get_http_client()
     try:
-        req = await build_upstream_request(client, path, request)
+        req = await build_upstream_request(client, raw_path, request)
     except RequestBodyTooLargeError:
         logger.warning("⚠️ Proxy refused an oversized request body", path=path)
         return JSONResponse(content={"error": "Request body too large"}, status_code=413)
