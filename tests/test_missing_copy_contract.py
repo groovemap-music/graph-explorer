@@ -14,7 +14,7 @@ def test_promoted_contract_pins_the_producer_routes_and_digest() -> None:
     routes_path = CONTRACT_DIR / "routes.json"
     routes = json.loads(routes_path.read_text())
 
-    assert source["producer_commit"] == "d6b67e30613fa42ed1460c9670b27924e9f9b536"
+    assert source["producer_commit"] == "e19a7bb4fc0277400381565f311e853f05238814"
     assert source["contract_sha256"] == sha256(routes_path.read_bytes()).hexdigest()
     assert routes["operations"]["user_missing_preview"] == {
         "method": "POST",
@@ -46,6 +46,8 @@ def test_promoted_contract_pins_the_producer_routes_and_digest() -> None:
             "peak_decade",
             "longevity_rank",
             "longevity_rank_of",
+            "removed_from_discogs",
+            "removed_in_dump",
         ],
     }
 

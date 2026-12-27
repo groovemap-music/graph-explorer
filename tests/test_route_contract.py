@@ -40,8 +40,12 @@ def test_promoted_contract_declares_every_operation_it_lists() -> None:
         ("get", "search", False),
         ("GET", "search/", False),
         ("GET", "credits/person/", False),
-        ("GET", "credits/person/x/secret", False),
-        ("GET", "credits/person/x/y/profile", False),
+        ("GET", "credits/person/x/secret", True),
+        ("GET", "credits/person/x/y/profile", True),
+        ("GET", "credits/person/AC%2FDC/profile", True),
+        ("GET", "credits/person/x/profile/extra", True),
+        ("GET", "credits/person//profile", False),
+        ("GET", "credits/person/profile", True),
         ("GET", "admin/users", False),
         ("GET", "", False),
         # The path is matched as sent, so an encoded slash stays inside its segment...
@@ -57,19 +61,20 @@ def test_promoted_contract_declares_every_operation_it_lists() -> None:
         # A literal must decode to itself, and a `{name}` may not hold a slash, encoded or not.
         ("GET", "n%6Fde/AC%2FDC", True),
         ("GET", "node%2FAC", False),
-        ("GET", "credits/person/AC%2FDC", False),
-        ("GET", "credits/person/x%2Fprofile", False),
-        ("GET", "credits/person/x%2fprofile", False),
+        ("GET", "credits/person/AC%2FDC", True),
+        ("GET", "credits/person/x%2Fprofile", True),
+        ("GET", "credits/connections/AC%2FDC", False),
         ("GET", "lookup/catalog%2Fnumber/WARP", False),
-        ("GET", "credits/person/%2F", False),
+        ("GET", "credits/person/%2F", True),
         ("PATCH", "node/AC%2FDC", False),
     ],
 )
 def test_allows_only_declared_method_and_path_pairs(method: str, path: str, expected: bool) -> None:
     contract = _contract(
         ("GET", "/api/search"),
-        ("GET", "/api/credits/person/{name}"),
-        ("GET", "/api/credits/person/{name}/profile"),
+        ("GET", "/api/credits/person/{name:path}"),
+        ("GET", "/api/credits/person/{name:path}/profile"),
+        ("GET", "/api/credits/connections/{name}"),
         ("PUT", "/api/user/consent/{purpose}"),
         ("GET", "/api/node/{node_id:path}"),
         ("GET", "/api/lookup/{provider}/{value:path}"),
@@ -84,7 +89,8 @@ def test_allows_only_declared_method_and_path_pairs(method: str, path: str, expe
         ({"method": "GET", "path": "/api/a//b"}, "empty segment"),
         ({"method": "GET", "path": "/api/a/"}, "empty segment"),
         ({"method": "get", "path": "/api/a"}, "invalid method"),
-        ({"method": "GET", "path": "/api/a/{rest:path}/b"}, "before its last segment"),
+        ({"method": "GET", "path": "/api/a/{rest:path}/{b}"}, "parameter after its"),
+        ({"method": "GET", "path": "/api/a/{rest:path}/{more:path}"}, "more than one"),
     ],
 )
 def test_rejects_a_malformed_contract(operation: dict[str, str], message: str) -> None:

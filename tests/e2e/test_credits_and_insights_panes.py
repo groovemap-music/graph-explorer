@@ -43,6 +43,19 @@ def test_credits_opens_on_a_leaderboard_row_and_a_person_shows_a_profile_and_a_r
     expect(page.locator("#creditsMessage")).to_be_hidden()
 
 
+def test_a_person_with_a_slash_in_their_name_opens_through_the_proxy(page: Page, explore_url: str) -> None:
+    # The browser sends AC/DC as AC%2FDC. catalog-api's credits routes carry it whole since v0.22.0.
+    _open_credits(page, explore_url)
+
+    with page.expect_response(lambda r: "/api/credits/person/AC%2FDC/profile" in r.url) as answered:
+        _search_person(page, "AC/DC")
+    assert answered.value.status == 200
+
+    expect(page.locator("#creditsPersonName")).to_have_text("AC/DC")
+    expect(page.locator("#creditsReleaseList")).to_contain_text("Highway to Hell")
+    expect(page.locator("#creditsMessage")).to_be_hidden()
+
+
 def test_credits_has_the_same_side_padding_as_the_other_panes(page: Page, explore_url: str) -> None:
     _open_credits(page, explore_url)
 

@@ -60,9 +60,13 @@ def _template(path: str) -> Template:
         msg = f"contract path {path!r} has an empty segment"
         raise ValueError(msg)
     template = tuple(_segment(segment) for segment in segments)
-    # catalog-api only declares `{name:path}` last; anywhere else its extent would be ambiguous.
-    if Parameter.PATH in template[:-1]:
-        msg = f"contract path {path!r} has a {{name:path}} parameter before its last segment"
+    # A `{name:path}` takes the rest of the path, so only literals may follow it (the credits
+    # `/profile` and `/timeline` sub-routes); a parameter after it would have no defined extent.
+    if template.count(Parameter.PATH) > 1:
+        msg = f"contract path {path!r} has more than one {{name:path}} parameter"
+        raise ValueError(msg)
+    if Parameter.PATH in template and any(isinstance(segment, Parameter) for segment in template[template.index(Parameter.PATH) + 1 :]):
+        msg = f"contract path {path!r} has a parameter after its {{name:path}} parameter"
         raise ValueError(msg)
     return template
 
@@ -72,14 +76,20 @@ def _matches(template: Template, raw_segments: list[str]) -> bool:
 
     catalog-api decodes the forwarded path before it routes, so a literal must equal the decoded
     segment, a `{name}` must not decode to anything holding a `/` (catalog-api would split it and
-    route the request somewhere else), and only a trailing `{name:path}` may take a `/`, sent
-    either encoded inside one segment or as several segments.
+    route the request somewhere else), and only a `{name:path}` may take a `/`, sent either
+    encoded inside one segment or as several segments. Literals after it (`/profile`) are matched
+    from the end, because catalog-api reads a value ending in that literal as the sub-route.
     """
-    if template and template[-1] is Parameter.PATH:
-        fixed, rest = template[:-1], raw_segments[len(template) - 1 :]
+    if Parameter.PATH in template:
+        index = template.index(Parameter.PATH)
+        tail = template[index + 1 :]
+        if len(raw_segments) < index + 1 + len(tail):
+            return False
+        rest = raw_segments[index : len(raw_segments) - len(tail)]
         if not rest or not all(rest):
             return False
-        raw_segments = raw_segments[: len(fixed)]
+        fixed = template[:index] + tail
+        raw_segments = raw_segments[:index] + raw_segments[len(raw_segments) - len(tail) :]
     else:
         fixed = template
     if len(fixed) != len(raw_segments):

@@ -421,8 +421,6 @@ def test_proxy_forwards_every_contract_operation(test_client: TestClient, method
         ("GET", "/api/Search"),
         ("GET", "/api/node"),
         ("GET", "/api/node/"),
-        ("GET", "/api/collaborators/1/extra"),
-        ("GET", "/api/credits/person/a%2Fb"),
         ("GET", "/api/credits/person//profile"),
         ("GET", "/api/node/AC%2FDC/"),
         ("GET", "/api/node/AC%2FDC//x"),
@@ -431,10 +429,8 @@ def test_proxy_forwards_every_contract_operation(test_client: TestClient, method
         ("GET", "/api/node%2FAC"),
         ("GET", "/api/admin%2Fusers"),
         # A `{name}` parameter is one segment upstream, so it may not hold an encoded slash: the
-        # upstream would split it and route `X%2Fprofile` to the profile operation instead.
-        ("GET", "/api/credits/person/AC%2FDC"),
-        ("GET", "/api/credits/person/X%2Fprofile"),
-        ("GET", "/api/collaborators/AC%2FDC"),
+        # upstream would split it and route the request somewhere else.
+        ("GET", "/api/credits/connections/AC%2FDC"),
         ("GET", "/api/lookup/catalog%2Fnumber/WARP%2F123"),
         # A method the slash-taking operations do not declare, with and without a dot segment.
         ("PATCH", "/api/node/AC%2FDC"),
@@ -469,15 +465,22 @@ def test_proxy_keeps_an_encoded_query_delimiter_inside_the_path(test_client: Tes
 
 # The operations whose last parameter catalog-api declares `{name:path}`, read from the promoted
 # contract itself, so a newly promoted one is covered here without anyone listing it.
-SLASH_OPERATIONS = sorted({(method, path) for method, path in CONTRACT_OPERATIONS if path.endswith(":path}")})
+SLASH_OPERATIONS = sorted({(method, path) for method, path in CONTRACT_OPERATIONS if ":path}" in path})
 ONE_SEGMENT_OPERATIONS = sorted({(method, path) for method, path in CONTRACT_OPERATIONS if re.search(r"\{[^}:]+\}", path)})
 
 
 def test_the_promoted_contract_says_which_parameters_may_hold_a_slash() -> None:
-    # catalog-api v0.20.0 (d6b67e3) declares exactly these two routes `{name:path}`. Credits and
-    # collaborators do not take a slash yet, so they stay one segment.
-    assert {path for _, path in SLASH_OPERATIONS} == {"/api/node/{node_id:path}", "/api/lookup/{provider}/{value:path}"}
-    assert ("GET", "/api/credits/person/{name}") in ONE_SEGMENT_OPERATIONS
+    # catalog-api v0.22.0 (e19a7bb) declares exactly these routes `{name:path}`; the other credits
+    # routes still take one segment.
+    assert {path for _, path in SLASH_OPERATIONS} == {
+        "/api/node/{node_id:path}",
+        "/api/lookup/{provider}/{value:path}",
+        "/api/collaborators/{artist_id:path}",
+        "/api/credits/person/{name:path}",
+        "/api/credits/person/{name:path}/profile",
+        "/api/credits/person/{name:path}/timeline",
+    }
+    assert ("GET", "/api/credits/connections/{name}") in ONE_SEGMENT_OPERATIONS
 
 
 def _with_slash(path: str) -> str:
