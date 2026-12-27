@@ -17,7 +17,10 @@ WHEEL_CONTRACT = "explore/contract/routes.json"
 def route_pattern(path: str) -> re.Pattern[str]:
     """Convert a producer path template into a full-match expression."""
     pieces = re.split(r"(\{[^}]+\})", path)
-    return re.compile("^" + "".join("[^/]+" if piece.startswith("{") else re.escape(piece) for piece in pieces) + "$")
+    # `{name:path}` may hold a slash; any other parameter is one segment.
+    return re.compile(
+        "^" + "".join((".+" if piece.endswith(":path}") else "[^/]+") if piece.startswith("{") else re.escape(piece) for piece in pieces) + "$"
+    )
 
 
 def check_wheel(wheel: Path, contract_bytes: bytes) -> None:
