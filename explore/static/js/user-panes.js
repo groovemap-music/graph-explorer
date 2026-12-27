@@ -1719,11 +1719,14 @@ class UserPanes {
         releases.forEach(r => {
             const tr = document.createElement('tr');
 
+            // Every body cell carries the same column class as its header: the widths and the
+            // narrow-screen hiding in the CSS key off these classes, so a cell without one drifts.
             const tdArtist = document.createElement('td');
+            tdArtist.className = 'col-artist';
             tdArtist.textContent = r.artist || '—';
 
             const tdTitle = document.createElement('td');
-            tdTitle.className = 'release-list-title';
+            tdTitle.className = 'release-list-title col-title';
             tdTitle.textContent = r.title || '(Unknown title)';
             if (refreshBtnId === 'collectionRefreshBtn') {
                 const detail = document.createElement('button');
@@ -1736,13 +1739,15 @@ class UserPanes {
             }
 
             const tdLabel = document.createElement('td');
+            tdLabel.className = 'col-label';
             tdLabel.textContent = r.label || '';
 
             const tdYear = document.createElement('td');
-            tdYear.className = 'cell-year';
+            tdYear.className = 'cell-year col-year';
             tdYear.textContent = r.year || '';
 
             const tdGenre = document.createElement('td');
+            tdGenre.className = 'col-genre';
             const genres = r.genres || [];
             const styles = r.styles || [];
             // Show first genre, or first style if no genre
@@ -1755,6 +1760,7 @@ class UserPanes {
             }
 
             const tdRating = document.createElement('td');
+            tdRating.className = 'col-rating';
             if (r.rating && r.rating > 0) {
                 const ratingSpan = document.createElement('span');
                 ratingSpan.className = 'star-rating';
