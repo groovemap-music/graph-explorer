@@ -1171,6 +1171,8 @@ class ExploreApp {
         // pattern (migration-regression-5fg0) so a slower earlier explore load can
         // never clobber a faster, more recent one.
         const requestId = ++this._exploreRequestId;
+        // An older explore still waiting for its expansions is superseded now: let it answer false.
+        this._releaseExploreWait?.();
         const loading = document.getElementById('graphLoading');
         loading.classList.add('active');
         let loaded = false;
@@ -1196,7 +1198,11 @@ class ExploreApp {
                 this._setExploreArtist(null);
                 return false;
             }
+            // A newer explore takes over the graph's one completion callback, so this one would
+            // wait for ever: it is released here, and answers false below. Ask waits on this promise.
+            this._releaseExploreWait?.();
             await new Promise((resolve) => {
+                this._releaseExploreWait = resolve;
                 // Set callback BEFORE setExploreData to avoid race where
                 // all expansions complete before the callback is registered
                 this.graph.onExpandsComplete = () => {
@@ -1582,6 +1588,37 @@ class ExploreApp {
         document.getElementById('searchInput').value = name;
         this.autocomplete.cancel();
         await this._onSearch(name, id, { pushHistory });
+    }
+
+    /**
+     * Centre the graph on an entity the way a search does, for the Ask pill: the search box, the
+     * address (one Back entry) and the Table view follow the graph. Resolves as _loadExplore does.
+     * Unlike _searchFor it draws the graph whichever pane is open, as an answer that seeds one does.
+     */
+    async _exploreFor(name, type) {
+        this._setSearchType(type, { suggest: false });
+        document.getElementById('searchInput').value = name;
+        this.autocomplete.cancel();
+        this.currentQuery = name;
+        this.currentQueryId = null;
+        this._pushState(name, type, null);
+        return this._loadExplore(name, type, null);
+    }
+
+    /**
+     * Put the search box and the address back to an earlier search (Undo of an Ask answer that
+     * replaced the graph). `search` is what buildSnapshotter captured.
+     */
+    _restoreSearch(search) {
+        const { name, type, id, artist } = search;
+        if (type) this._setSearchType(type, { suggest: false });
+        document.getElementById('searchInput').value = name ?? '';
+        this.autocomplete.cancel();
+        this.currentQuery = name ?? null;
+        this.currentQueryId = id ?? null;
+        const params = name && type ? `?${new URLSearchParams(id ? { name, type, id } : { name, type })}` : window.location.pathname;
+        history.replaceState(name && type ? { name, type } : null, '', params);
+        this._setExploreArtist(artist);
     }
 
     /**
@@ -2183,13 +2220,16 @@ document.addEventListener('DOMContentLoaded', () => {
     // Connect button
     // ----------------------------------------------------------------
 
+    // Resolves what the search came to, for the Ask pill's find_path: 'found', 'none' (the catalog
+    // looked and there is no path), 'notFound' (an end is not in the catalog), 'ambiguous' (a label
+    // name to pick from), 'empty' (an end was left blank) or 'error'.
     async function handleConnect() {
         const fromName = fromInput.value.trim();
         const toName   = toInput.value.trim();
 
         if (!fromName || !toName) {
             showError('Please enter both a "From" and "To" entity.');
-            return;
+            return 'empty';
         }
 
         setVisible(placeholder, false);
@@ -2204,11 +2244,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (!data) {
                 showError('An error occurred. Please try again.');
-                return;
+                return 'error';
             }
             if (data.notFound) {
                 showError(data.error || 'One or both entities not found.');
-                return;
+                return 'notFound';
             }
             if (data.ambiguous) {
                 // A bare label name matched several labels. Work out which end it is (the candidates carry the
@@ -2219,7 +2259,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const name = end === 'from' ? fromName : toName;
                 if (!ambiguousEl) {
                     showError(data.error || 'A label name matches several labels.');
-                    return;
+                    return 'ambiguous';
                 }
                 setVisible(loadingEl, false);
                 setVisible(placeholder, false);
@@ -2230,7 +2270,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     else toId = candidate.id;
                     handleConnect();
                 });
-                return;
+                return 'ambiguous';
             }
             if (!data.found) {
                 summaryEl.textContent =
@@ -2240,10 +2280,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 setVisible(placeholder, false);
                 setVisible(errorEl, false);
                 setVisible(resultEl, true);
-                return;
+                return 'none';
             }
 
             renderPath(data);
+            return 'found';
         } finally {
             connectBtn.disabled = false;
         }

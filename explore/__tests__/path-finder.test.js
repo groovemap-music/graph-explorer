@@ -523,6 +523,20 @@ describe('initPathFinder', () => {
             expect(document.getElementById('pathResult').classList.contains('hidden')).toBe(false);
         });
 
+        it('says what the search came to: found, or none, or an error', async () => {
+            const ask = () => window.pathFinder.find({ from: 'Warp', to: 'Nobody', fromType: 'label', toType: 'artist' });
+            window.apiClient.findPath.mockResolvedValue({ found: false });
+            expect(await ask()).toBe('none');
+            window.apiClient.findPath.mockResolvedValue(null);
+            expect(await ask()).toBe('error');
+            window.apiClient.findPath.mockResolvedValue({ notFound: true });
+            expect(await ask()).toBe('notFound');
+            window.apiClient.findPath.mockResolvedValue({ found: true, length: 1, path: [
+                { name: 'Warp', type: 'label' }, { name: 'Aphex Twin', type: 'artist', rel: 'RELEASED' },
+            ] });
+            expect(await ask()).toBe('found');
+        });
+
         it('refuses a release end before searching', () => {
             expect(() => window.pathFinder.find({ from: 'Autobahn', to: 'Kraftwerk', fromType: 'release', toType: 'artist' }))
                 .toThrow(/not a release/);

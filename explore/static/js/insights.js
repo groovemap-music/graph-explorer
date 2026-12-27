@@ -49,9 +49,29 @@ class InsightsPanel {
         }
     }
 
-    async load() {
-        if (this._isLoading) return; // Prevent concurrent loads
+    load() {
+        if (this._isLoading) return this._loadPromise; // Prevent concurrent loads
         this._isLoading = true;
+        this._loadPromise = this._load();
+        return this._loadPromise;
+    }
+
+    /**
+     * Resolves once the load in flight (if any) has finished. The Ask pill's open_insight_tile
+     * waits on it, so it ticks the tile only when the pane has the insights to show.
+     * @returns {Promise<void>}
+     */
+    settled() {
+        return this._loadPromise ?? Promise.resolve();
+    }
+
+    /** True when the last load could not read any insight. */
+    get unavailable() {
+        return this._unavailable;
+    }
+
+    async _load() {
+
         if (this._loading) this._loading.classList.add('active');
         if (this._placeholder) this._placeholder.classList.add('hidden');
 

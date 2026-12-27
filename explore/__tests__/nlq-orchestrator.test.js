@@ -21,6 +21,7 @@ function makeApp() {
         currentEntity: null,
         _switchPane: vi.fn(),
         _loadExplore: vi.fn().mockResolvedValue(true),
+        _exploreFor: vi.fn().mockResolvedValue(true),
         graph: {
             nodes: [],
             addExploreRoot: vi.fn().mockResolvedValue(true),
@@ -171,7 +172,7 @@ describe('initNlq orchestrator', () => {
         expect(() => undoBtn.click()).not.toThrow();
     });
 
-    it('onEntityClick callback delegates to app._loadExplore', async () => {
+    it('onEntityClick callback goes through _exploreFor, so the box and address follow (F17)', async () => {
         const apiClient = makeApiClient({ enabled: true });
         const app = makeApp();
         initNlq({ app, apiClient, mountId: 'nlqPillMount' });
@@ -186,10 +187,72 @@ describe('initNlq orchestrator', () => {
         const entityLink = document.querySelector('.nlq-entity-link');
         if (entityLink) {
             entityLink.click();
-            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app._exploreFor).toHaveBeenCalledWith('Kraftwerk', 'artist');
         } else {
             expect(apiClient.askNlqStream).toHaveBeenCalled();
         }
+    });
+
+    it('shows the answer at once, with a waiting action in progress, and ticks it when it settles', async () => {
+        let drawn;
+        const apiClient = makeApiClient({ enabled: true });
+        const app = makeApp();
+        app._exploreFor = vi.fn(() => new Promise((resolve) => { drawn = resolve; }));
+        apiClient.askNlqStream.mockImplementation((_q, _c, _o, onResult) => {
+            onResult({ summary: 'Here is Kraftwerk.', entities: [], actions: [{ type: 'focus_node', name: 'Kraftwerk', entity_type: 'artist' }] });
+        });
+        initNlq({ app, apiClient, mountId: 'nlqPillMount' });
+        await flush();
+        openAndSubmit('show kraftwerk');
+
+        const slot = () => document.querySelector('[data-testid="nlq-pill-answer"]');
+        expect(slot().textContent).toContain('Here is Kraftwerk.');
+        expect(slot().textContent).toContain('… Focusing on Kraftwerk');
+        expect(slot().textContent).not.toContain('✓ Focused');
+        drawn(true);
+        await vi.waitFor(() => expect(slot().textContent).toContain('✓ Focused on Kraftwerk'));
+        expect(slot().textContent).not.toContain('…');
+    });
+
+    it('names a waiting action that failed, and lets a later question be asked', async () => {
+        const apiClient = makeApiClient({ enabled: true });
+        const app = makeApp();
+        app._exploreFor = vi.fn().mockResolvedValue(false);
+        apiClient.askNlqStream.mockImplementation((_q, _c, _o, onResult) => {
+            onResult({ summary: 'Nobody.', entities: [], actions: [{ type: 'focus_node', name: 'Nobody', entity_type: 'artist' }] });
+        });
+        initNlq({ app, apiClient, mountId: 'nlqPillMount' });
+        await flush();
+        openAndSubmit('show nobody');
+        await vi.waitFor(() => expect(document.querySelector('.nlq-action-log').textContent).toContain('✗ Could not focus on the node (nothing was drawn for Nobody)'));
+        expect(document.querySelector('[data-testid="nlq-pill-input"]')).not.toBeNull();
+    });
+
+    it('never lets a waiting action of an old answer overwrite a newer answer', async () => {
+        let drawn;
+        const apiClient = makeApiClient({ enabled: true });
+        const app = makeApp();
+        app._exploreFor = vi.fn(() => new Promise((resolve) => { drawn = resolve; }));
+        let n = 0;
+        apiClient.askNlqStream.mockImplementation((_q, _c, _o, onResult) => {
+            n += 1;
+            onResult(n === 1
+                ? { summary: 'First.', entities: [], actions: [{ type: 'focus_node', name: 'K', entity_type: 'artist' }] }
+                : { summary: 'Second.', entities: [], actions: [] });
+        });
+        initNlq({ app, apiClient, mountId: 'nlqPillMount' });
+        await flush();
+        openAndSubmit('one');
+        // The first answer is up with its action still waiting; a second question is asked.
+        const input = document.querySelector('[data-testid="nlq-pill-input"]');
+        input.value = 'two';
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        drawn(true);
+        await flush();
+        await flush();
+        const text = document.querySelector('[data-testid="nlq-pill-answer"]').textContent;
+        expect(text).toContain('Second.');
+        expect(text).not.toContain('Focused on K');
     });
 
     it('does not show a sanitizer-rejected action as "✓ applied" or offer Undo for it (regression migration-regression-cu2.39)', async () => {

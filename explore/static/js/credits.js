@@ -174,13 +174,14 @@ class CreditsPanel {
         const input = document.getElementById('creditsSearchInput');
         if (input) input.value = name;
         this._currentPerson = name;
-        await this._loadPersonData(name);
+        return this._loadPersonData(name);
     }
 
     /**
      * Open one person's credits, as picking them from the search does. The Ask pill's
      * show_credits action comes through here.
      * @param {string} name
+     * @returns {Promise<Error|null>} null once the person's credits are shown; else why they are not
      */
     showPerson(name) {
         return this._selectPerson(name);
@@ -197,6 +198,8 @@ class CreditsPanel {
         const { signal } = controller;
         const loadId = ++this._loadId;
         const current = () => loadId === this._loadId;
+        // What stopped the person's credits from showing, for a caller that must say so (Ask).
+        let failure = null;
 
         this._showLoading(true);
         this._hideEmptyState();
@@ -217,7 +220,10 @@ class CreditsPanel {
             (error) => {
                 if (!current() || isAbort(error)) return;
                 console.error('Loading a credits panel failed', error);
-                if (explain) this._showMessage(name, error);
+                if (explain) {
+                    failure ??= error;
+                    this._showMessage(name, error);
+                }
             },
         );
 
@@ -237,6 +243,7 @@ class CreditsPanel {
                 // Never render a partial list, or the previous person's releases under this name.
                 console.error('Loading credits failed', error);
                 this._allCredits = [];
+                failure ??= error;
                 const releases = document.getElementById('creditsReleaseList');
                 if (releases) releases.textContent = '';
                 document.getElementById('creditsReleaseSection')?.classList.add('hidden');
@@ -260,6 +267,8 @@ class CreditsPanel {
                 this._loadLeaderboard(this._leaderboardCategory());
                 this._leaderboardLoaded = true;
             }
+            if (!current()) return new Error('a newer request replaced it');
+            return failure;
         } finally {
             if (current()) this._showLoading(false);
         }

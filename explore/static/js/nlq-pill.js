@@ -14,7 +14,7 @@
 
 import { renderSummary } from './nlq-markdown.js';
 import { NlqSuggestions } from './nlq-suggestions.js';
-import { describeApplied, describeFailed } from './nlq-action-words.js';
+import { describeApplied, describeFailed, describePending } from './nlq-action-words.js';
 
 const RECEIPT_MAX_CHARS = 64;
 const FOLLOWUPS_MAX = 3;
@@ -125,6 +125,8 @@ export class NlqPill {
     }
 
     setLoading() {
+        // An update for the answer before this one must never land on a newer question.
+        this._answerId = (this._answerId || 0) + 1;
         this._pendingFollowups = [];
         if (this.state === 'collapsed') {
             this.state = 'expanded';
@@ -134,8 +136,14 @@ export class NlqPill {
         this._focusInput();
     }
 
-    setAnswer({ summary = '', entities = [], appliedActions = [], skipped = 0, failed = [], isError = false } = {}) {
+    /**
+     * Show an answer. `pendingActions` are actions still waiting on their result: they read as in
+     * progress. Returns the answer's id, for updateActions.
+     */
+    setAnswer({ summary = '', entities = [], appliedActions = [], skipped = 0, failed = [], pendingActions = [], isError = false } = {}) {
+        this._answerId = (this._answerId || 0) + 1;
         this._lastAnswer = {
+            pendingActions: pendingActions || [],
             summary: summary || '',
             entities: entities || [],
             appliedActions: appliedActions || [],
@@ -148,6 +156,19 @@ export class NlqPill {
         this.state = 'answered';
         this._render();
         this._focusInput();
+        return this._answerId;
+    }
+
+    /** Update what the answer with this id did, as its waiting actions settle. A newer answer or question wins. */
+    updateActions(answerId, { appliedActions = [], skipped = 0, failed = [], pendingActions = [] } = {}) {
+        if (answerId !== this._answerId || !this._lastAnswer) return;
+        Object.assign(this._lastAnswer, {
+            appliedActions: [...appliedActions],
+            skipped,
+            failed: [...failed],
+            pendingActions: [...pendingActions],
+        });
+        if (this.state === 'answered') this._render();
     }
 
     clearAnswer() {
@@ -364,6 +385,7 @@ export class NlqPill {
         const entries = [
             ...(answer.appliedActions || []).map((a) => `✓ ${describeApplied(a)}`),
             ...failed.map((f) => `✗ ${describeFailed(f)}`),
+            ...(answer.pendingActions || []).map((a) => `… ${describePending(a)}`),
         ];
         const uncounted = answer.skipped - failed.length;
         const skippedText = uncounted > 0 ? ` (${uncounted} action(s) skipped)` : '';

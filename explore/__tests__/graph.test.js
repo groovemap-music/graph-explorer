@@ -1772,6 +1772,65 @@ describe('GraphVisualization', () => {
             expect(graph.centerName).toBe('Kraftwerk');
         });
 
+        it('holds the children back until all have arrived, then binds them with one render', async () => {
+            await centre(KRAFTWERK);
+            const waiting = [];
+            window.apiClient.expand = vi.fn((name, _type, category) => new Promise((resolve) => {
+                waiting.push(() => resolve({ children: CHILDREN[`${name}/${category}`] ?? [], total: 2, limit: 30, has_more: false }));
+            }));
+            // A link with string ends is only safe if a render follows it before the next frame.
+            const renders = vi.spyOn(graph, '_render');
+            const unbound = () => graph.links.filter((l) => typeof l.source === 'string').length;
+            const adding = graph.addExploreRoot('Kling Klang', 'label');
+            await vi.waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+            // The root and its categories went in together, and a render followed at once.
+            expect(renders).toHaveBeenCalledTimes(1);
+            expect(unbound()).toBeGreaterThan(0);
+            // The slow catalog has answered nothing, so no child is in the live graph.
+            expect(graph.nodes.some((n) => n.id === 'child-release-12')).toBe(false);
+            waiting[0]();
+            await Promise.resolve();
+            expect(graph.nodes.some((n) => n.id === 'child-release-12')).toBe(false);
+            for (const answer of waiting) answer();
+            expect(await adding).toBe(true);
+            expect(graph.nodes.some((n) => n.id === 'child-release-12')).toBe(true);
+            expect(renders.mock.calls.length).toBeGreaterThanOrEqual(2);
+        });
+
+        it('draws a release two new roots share once, linked from both, when they are added together', async () => {
+            await centre(KRAFTWERK);
+            const roots = {
+                A: { center: { id: 'a', name: 'A', type: 'artist' }, categories: [{ id: 'cat-releases', name: 'Releases', category: 'releases', count: 1 }] },
+                B: { center: { id: 'b', name: 'B', type: 'artist' }, categories: [{ id: 'cat-releases', name: 'Releases', category: 'releases', count: 1 }] },
+            };
+            window.apiClient.explore = vi.fn(async (name) => roots[name]);
+            window.apiClient.expand = vi.fn(async () => ({
+                children: [{ id: '99', name: 'Shared', type: 'release' }], total: 1, limit: 30, has_more: false,
+            }));
+            const done = await Promise.all([graph.addExploreRoot('A', 'artist'), graph.addExploreRoot('B', 'artist')]);
+            expect(done).toEqual([true, true]);
+            expect(graph.nodes.filter((n) => n.id === 'child-release-99')).toHaveLength(1);
+            expect(linked('root-artist-a/cat-releases', 'child-release-99')).toBe(true);
+            expect(linked('root-artist-b/cat-releases', 'child-release-99')).toBe(true);
+            const ids = graph.nodes.map((n) => n.id);
+            expect(new Set(ids).size).toBe(ids.length);
+        });
+
+        it('keeps one node, and drops a link to a vanished node, when a stage meets a changed graph', () => {
+            graph.nodes = [{ id: 'cat' }, { id: 'child-release-1' }];
+            graph.links = [{ source: 'cat', target: 'child-release-1' }];
+            graph._mergeStage({
+                nodes: [{ id: 'child-release-1' }, { id: 'load-more-cat' }],
+                links: [
+                    { source: 'cat', target: 'child-release-1' },
+                    { source: 'cat', target: 'load-more-cat' },
+                    { source: 'gone', target: 'load-more-cat' },
+                ],
+            });
+            expect(graph.nodes.map((n) => n.id)).toEqual(['cat', 'child-release-1', 'load-more-cat']);
+            expect(graph.links).toHaveLength(2);
+        });
+
         it('adds nothing when the catalog has no such entity', async () => {
             await centre(KRAFTWERK);
             const before = graph.nodes.length;

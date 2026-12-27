@@ -144,6 +144,18 @@ describe('InsightsPanel', () => {
             expect(placeholder.classList.contains('hidden')).toBe(false);
         });
 
+        it('lets a caller wait for the load, and says whether the insights could be read', async () => {
+            window.apiClient = {
+                getInsightsTopArtists: vi.fn().mockResolvedValue(null),
+                getInsightsThisMonth: vi.fn().mockResolvedValue(null),
+                getInsightsDataCompleteness: vi.fn().mockResolvedValue(null),
+                getInsightsStatus: vi.fn().mockResolvedValue(null),
+            };
+            window.insightsPanel.load();
+            await window.insightsPanel.settled();
+            expect(window.insightsPanel.unavailable).toBe(true);
+        });
+
         it('should render data and store timestamps when data is available', async () => {
             window.apiClient = {
                 getInsightsTopArtists: vi.fn().mockResolvedValue({

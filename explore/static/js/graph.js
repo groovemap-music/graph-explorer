@@ -271,7 +271,7 @@ class GraphVisualization {
         if (this.onAmbiguousLabel) this.onAmbiguousLabel(data);
     }
 
-    async _expandCategory(gen, categoryId, parentName, parentType, category, parentId = null) {
+    async _expandCategory(gen, categoryId, parentName, parentType, category, parentId = null, stage = null) {
         if (this.expandedCategories.has(categoryId)) {
             if (gen === this._generation) {
                 this._pendingExpands--;
@@ -303,10 +303,10 @@ class GraphVisualization {
                 total,
             });
 
-            children.forEach(child => this._addChild(categoryId, child));
+            children.forEach(child => this._addChild(categoryId, child, stage));
 
             if (has_more) {
-                this._addLoadMoreNode(categoryId, total - children.length);
+                this._addLoadMoreNode(categoryId, total - children.length, stage);
             }
         } finally {
             if (gen === this._generation) {
@@ -321,13 +321,19 @@ class GraphVisualization {
      * release both seeded roots put out) is not drawn twice but linked to this category too, so
      * the graph shows what the roots share.
      */
-    _addChild(categoryId, child) {
+    _addChild(categoryId, child, stage = null) {
+        // With a stage, the child is held there and the caller adds the lot in one step (see
+        // addExploreRoot): a link whose ends are still ids must never sit in the live simulation.
+        const nodes = stage ? stage.nodes : this.nodes;
+        const links = stage ? stage.links : this.links;
         const childId = `child-${child.type}-${child.id}`;
-        if (this.nodes.some(n => n.id === childId)) {
-            const endId = (e) => (typeof e === 'object' ? e.id : e);
-            if (this.links.some(l => endId(l.source) === categoryId && endId(l.target) === childId)) return;
+        const endId = (e) => (typeof e === 'object' ? e.id : e);
+        const known = this.nodes.some(n => n.id === childId) || (stage && stage.nodes.some(n => n.id === childId));
+        if (known) {
+            const linked = (list) => list.some(l => endId(l.source) === categoryId && endId(l.target) === childId);
+            if (linked(this.links) || (stage && linked(stage.links))) return;
         } else {
-            this.nodes.push({
+            nodes.push({
                 id: childId,
                 name: GraphLabels.rowName(child),
                 type: child.type,
@@ -337,20 +343,45 @@ class GraphVisualization {
                 unnamed: !GraphLabels.hasName(child.name),
             });
         }
-        this.links.push({ source: categoryId, target: childId });
+        links.push({ source: categoryId, target: childId });
     }
 
-    _addLoadMoreNode(categoryId, remaining) {
+    /**
+     * Add a stage's nodes and links to the live graph in one step. Another answer drawing beside this
+     * one, or the user's own expand, may have drawn the same release or load-more node meanwhile:
+     * that node stays single, and only the links that are new are added. A link whose end is no
+     * longer on the graph is dropped, as d3 throws for a link to a node it does not have.
+     */
+    _mergeStage(stage) {
+        const endId = (e) => (typeof e === 'object' ? e.id : e);
+        const ids = new Set(this.nodes.map(n => n.id));
+        for (const node of stage.nodes) {
+            if (ids.has(node.id)) continue;
+            ids.add(node.id);
+            this.nodes.push(node);
+        }
+        const keys = new Set(this.links.map(l => `${endId(l.source)}\u0000${endId(l.target)}`));
+        for (const link of stage.links) {
+            const key = `${link.source}\u0000${link.target}`;
+            if (keys.has(key) || !ids.has(link.source) || !ids.has(link.target)) continue;
+            keys.add(key);
+            this.links.push(link);
+        }
+    }
+
+    _addLoadMoreNode(categoryId, remaining, stage = null) {
         const loadMoreId = `load-more-${categoryId}`;
         // Remove existing load-more node for this category if present
-        this.nodes = this.nodes.filter(n => n.id !== loadMoreId);
-        this.links = this.links.filter(l => {
-            const srcId = typeof l.source === 'object' ? l.source.id : l.source;
-            const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
-            return srcId !== loadMoreId && tgtId !== loadMoreId;
-        });
+        if (!stage) {
+            this.nodes = this.nodes.filter(n => n.id !== loadMoreId);
+            this.links = this.links.filter(l => {
+                const srcId = typeof l.source === 'object' ? l.source.id : l.source;
+                const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
+                return srcId !== loadMoreId && tgtId !== loadMoreId;
+            });
+        }
 
-        this.nodes.push({
+        (stage ? stage.nodes : this.nodes).push({
             id: loadMoreId,
             name: `Load ${remaining} more…`,
             type: 'load-more',
@@ -359,7 +390,7 @@ class GraphVisualization {
             isLoadMore: true,
             categoryId,
         });
-        this.links.push({ source: categoryId, target: loadMoreId });
+        (stage ? stage.links : this.links).push({ source: categoryId, target: loadMoreId });
     }
 
     async _loadMoreCategory(d) {
@@ -1241,6 +1272,11 @@ class GraphVisualization {
         const center = data.center;
         const nodeId = String(center.id);
         if (this.nodes.some(n => n.isCenter && n.type === center.type && n.id === `center-${center.id}`)) return true;
+        // New nodes and links are held back and added in one step, then bound by _render() at once: a
+        // link whose ends are still ids, pushed into the live simulation, makes d3 throw on every
+        // frame until the next render ("Cannot create property 'vx' on string").
+        const newNodes = [];
+        const newLinks = [];
         let root = this.nodes.find(n => n.nodeId === nodeId && n.type === center.type && !n.isCategory && !n.isLoadMore);
         if (root?.isRoot) return true;
         if (root) {
@@ -1256,7 +1292,7 @@ class GraphVisualization {
                 nodeId,
                 unnamed: !GraphLabels.hasName(center.name),
             };
-            this.nodes.push(root);
+            newNodes.push(root);
         }
 
         const expandable = [];
@@ -1276,19 +1312,25 @@ class GraphVisualization {
                 parentName: center.name,
                 parentType: center.type,
             };
-            this.nodes.push(catNode);
-            this.links.push({ source: root.id, target: catNode.id });
+            newNodes.push(catNode);
+            newLinks.push({ source: root.id, target: catNode.id });
             if (cat.count > 0) expandable.push(catNode);
         }
 
-        if (expandable.length === 0) {
-            this._render();
-            return true;
-        }
+        this.nodes.push(...newNodes);
+        this.links.push(...newLinks);
+        this._render();
+        if (expandable.length === 0) return true;
         this._pendingExpands += expandable.length;
+        // The children arrive one request at a time, possibly slowly. They are held in a stage and
+        // added together, so the running simulation never holds a link whose ends are still ids.
+        const stage = { nodes: [], links: [] };
         await Promise.allSettled(expandable.map(cat => this._expandCategory(
-            gen, cat.id, center.name, center.type, cat.category, center.id,
+            gen, cat.id, center.name, center.type, cat.category, center.id, stage,
         )));
-        return gen === this._generation;
+        if (gen !== this._generation) return false;
+        this._mergeStage(stage);
+        this._render();
+        return true;
     }
 }
