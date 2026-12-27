@@ -111,13 +111,16 @@ function setupDOM() {
     });
 
     // Category select needs to be created separately (not in the ids list above
-    // because it uses a <select> tag)
+    // because it uses a <select> tag). Same options and order as index.html: the first
+    // one, Production, is what the select shows until the user picks another.
     const select = document.createElement('select');
     select.id = 'creditsLeaderboardCategory';
-    const opt = document.createElement('option');
-    opt.value = 'mastering';
-    opt.textContent = 'Mastering';
-    select.appendChild(opt);
+    for (const category of ['production', 'engineering', 'mastering', 'session', 'design', 'management']) {
+        const opt = document.createElement('option');
+        opt.value = category;
+        opt.textContent = category[0].toUpperCase() + category.slice(1);
+        select.appendChild(opt);
+    }
     document.body.appendChild(select);
 }
 
@@ -938,6 +941,21 @@ describe('CreditsPanel', () => {
             expect(globalThis.fetch).toHaveBeenCalledTimes(5);
         });
 
+        it('should load the category the select shows on the first person visit', async () => {
+            globalThis.fetch = vi.fn(() => Promise.resolve({
+                ok: true,
+                json: async () => ({}),
+            }));
+            document.getElementById('creditsLeaderboardCategory').value = 'design';
+            window.creditsPanel._leaderboardLoaded = false;
+
+            await window.creditsPanel._loadPersonData('Bob Ludwig');
+
+            const urls = globalThis.fetch.mock.calls.map(c => c[0]);
+            expect(urls).toContain('/api/credits/role/design/top?limit=20');
+            expect(urls.some(u => u.includes('/role/mastering/'))).toBe(false);
+        });
+
         it('should not reload leaderboard on subsequent visits', async () => {
             globalThis.fetch = vi.fn(() => Promise.resolve({
                 ok: true,
@@ -1655,16 +1673,36 @@ describe('CreditsPanel', () => {
     // ── 16. load() ─────────────────────────────────────────────────── //
 
     describe('load', () => {
-        it('should load leaderboard when no person selected and not loaded yet', async () => {
+        it('should load the category the select shows when no person selected and not loaded yet', async () => {
             window.creditsPanel._currentPerson = null;
             window.creditsPanel._leaderboardLoaded = false;
 
             window.creditsPanel.load();
 
+            // The select's first option, Production, is what it shows on first open.
             expect(globalThis.fetch).toHaveBeenCalledWith(
-                '/api/credits/role/mastering/top?limit=20'
+                '/api/credits/role/production/top?limit=20'
             );
             expect(window.creditsPanel._leaderboardLoaded).toBe(true);
+        });
+
+        it('should load the category the select shows after clearing a person', async () => {
+            // A person was open and the leaderboard was then changed to Design; clearing the person
+            // leaves no person, and the leaderboard must show Design, not a fixed category.
+            const select = document.getElementById('creditsLeaderboardCategory');
+            select.value = 'design';
+            window.creditsPanel._currentPerson = 'Bob Ludwig';
+            window.creditsPanel._leaderboardLoaded = false;
+
+            window.creditsPanel._currentPerson = null;
+            window.creditsPanel.load();
+
+            expect(globalThis.fetch).toHaveBeenCalledWith(
+                '/api/credits/role/design/top?limit=20'
+            );
+            expect(globalThis.fetch).not.toHaveBeenCalledWith(
+                expect.stringContaining('/role/mastering/')
+            );
         });
 
         it('should not load leaderboard when already loaded', () => {

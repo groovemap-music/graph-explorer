@@ -226,7 +226,7 @@ class CreditsPanel {
 
             // Load leaderboard on first visit
             if (current() && !this._leaderboardLoaded) {
-                this._loadLeaderboard('mastering');
+                this._loadLeaderboard(this._leaderboardCategory());
                 this._leaderboardLoaded = true;
             }
         } finally {
@@ -303,6 +303,15 @@ class CreditsPanel {
     _showLoadingText(text) {
         const el = document.getElementById('creditsLoadingText');
         if (el) el.textContent = text;
+    }
+
+    /**
+     * The category the leaderboard select shows. Whatever loads the leaderboard must use this,
+     * so the list always matches the select; the first option is the default.
+     */
+    _leaderboardCategory() {
+        const select = document.getElementById('creditsLeaderboardCategory');
+        return (select && select.value) || 'production';
     }
 
     async _loadLeaderboard(category) {
@@ -685,7 +694,7 @@ class CreditsPanel {
      */
     load() {
         if (!this._currentPerson && !this._leaderboardLoaded) {
-            this._loadLeaderboard('mastering');
+            this._loadLeaderboard(this._leaderboardCategory());
             this._leaderboardLoaded = true;
         }
     }

@@ -1000,6 +1000,37 @@ describe('UserPanes', () => {
         });
     });
 
+    describe('_buildReleaseTable column alignment', () => {
+        it('should put every body cell under the column class of its header', () => {
+            // The CSS hides and sizes columns by class (.col-label, .col-genre at narrow widths), so a
+            // body cell without its header's class shows under the wrong heading at those widths.
+            const releases = [
+                { artist: 'Radiohead', title: 'OK Computer', label: 'Parlophone', year: 1997, genres: ['Rock'], rating: 5 },
+                { artist: 'Aphex Twin', title: 'Syro', year: 2014, styles: ['IDM'] },
+            ];
+
+            for (const refreshBtnId of ['collectionRefreshBtn', 'wantlistRefreshBtn']) {
+                const wrap = userPanes._buildReleaseTable(
+                    'Shelf', 'album', releases, 2, 0, refreshBtnId, vi.fn(), false
+                );
+                const headerClasses = [...wrap.querySelectorAll('thead th')]
+                    .map(th => th.classList[0]);
+                expect(headerClasses).toEqual([
+                    'col-artist', 'col-title', 'col-label', 'col-year', 'col-genre', 'col-rating',
+                ]);
+                const rows = wrap.querySelectorAll('tbody tr');
+                expect(rows).toHaveLength(2);
+                for (const row of rows) {
+                    const cells = [...row.querySelectorAll('td')];
+                    expect(cells).toHaveLength(headerClasses.length);
+                    cells.forEach((td, i) => {
+                        expect(td.classList).toContain(headerClasses[i]);
+                    });
+                }
+            }
+        });
+    });
+
     describe('loadCollectionStats', () => {
         it('should return early when no token', async () => {
             window.authManager.getToken.mockReturnValue(null);
