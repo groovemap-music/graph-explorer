@@ -458,6 +458,32 @@ CREDITS_PEOPLE: dict[str, dict[str, Any]] = {
         ],
         "connections": [{"name": "Bo Another", "shared_count": 2, "second_hops": []}],
     },
+    # The artist the Ask suggestions and the first-screen chip name: the catalog has credits for them.
+    "Kraftwerk": {
+        "profile": {
+            "name": "Kraftwerk",
+            "total_credits": 1,
+            "categories": ["production"],
+            "first_year": 1977,
+            "last_year": 1977,
+            "artist_id": None,
+            "artist_name": None,
+            "role_breakdown": [{"category": "production", "count": 1}],
+        },
+        "timeline": [{"year": 1977, "category": "production", "count": 1}],
+        "credits": [
+            {
+                "release_id": "r4",
+                "year": 1977,
+                "title": "Trans-Europe Express",
+                "artists": ["Kraftwerk"],
+                "labels": ["Kling Klang"],
+                "role": "Producer",
+                "category": "production",
+            },
+        ],
+        "connections": [],
+    },
     "Bo Another": {
         "profile": {
             "name": "Bo Another",
