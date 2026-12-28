@@ -47,7 +47,7 @@ from explore.proxy_transport import (
     response_headers,
 )
 from explore.route_contract import RouteContract
-from explore.runtime_config import RuntimeConfig
+from explore.runtime_config import DEFAULT_PUBLIC_URL, RuntimeConfig
 from explore.security_headers import SecurityHeadersMiddleware
 from explore.static_cache import StaticCacheMiddleware
 
@@ -158,6 +158,12 @@ def get_health_data() -> dict[str, Any]:
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     """Manage application lifecycle."""
     logger.info("🚀 Starting GrooveMap graph-explorer")
+    if not _runtime_config.public_url_configured:
+        # Once, at start: link previews of a self-hosted copy would name the project's own origin.
+        logger.warning(
+            "⚠️ PUBLIC_URL is not set, so shared links preview as the default origin; set it to this deployment's public origin",
+            default=DEFAULT_PUBLIC_URL,
+        )
 
     # Start health server on separate port
     # HEALTH_PORT defaults to the port the image's HEALTHCHECK probes. The E2E sessions run side by

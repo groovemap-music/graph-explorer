@@ -45,9 +45,20 @@ def test_every_action_on_an_empty_page_does_its_job_or_says_why_not(page: Page, 
     expect(page.locator("#pathFromInput")).to_have_value("Kraftwerk")
     expect(page.locator("#pathToInput")).to_have_value("Daft Punk")
     expect(page.locator("#creditsSearchInput")).to_have_value("Kraftwerk")
+    expect(page.locator("#creditsReleaseList")).to_contain_text("Trans-Europe Express")
     expect(page.locator('.nav-link[data-pane="insights"].active')).to_be_visible()
     expect(page.locator('[data-insight-tile="top_artists"]')).to_have_class(re.compile(r"\binsights-tile-focused\b"))
     expect(page.locator('[data-testid="nlq-followup-chip"]')).to_have_text(["Who produced Autobahn?"])
+
+
+@pytest.mark.e2e
+def test_show_credits_for_a_person_the_catalog_lacks_is_shown_as_failed_not_ticked(page: Page, explore_url: str) -> None:
+    page.goto(explore_url)
+    _ask(page, "Show unknown credits")
+
+    log = page.locator(".nlq-action-log")
+    expect(log).to_contain_text("✗ Could not show credits (the catalog has no credits for Nobody Known)")
+    expect(log).not_to_contain_text("✓ Showed credits")
 
 
 @pytest.mark.e2e
@@ -73,8 +84,8 @@ def test_filter_and_highlight_apply_to_an_explored_graph(page: Page, explore_url
 def test_an_answer_that_seeds_the_graph_explores_it_on_an_empty_page(page: Page, explore_url: str) -> None:
     """seed_graph explores what it names, not bare dots under the invitation (gm-graph-explorer-wxdx).
 
-    The mock seeds Kraftwerk (an artist) and Kling Klang (a label). Its explore answers any artist
-    as Radiohead and any label as Warp Records, and every expand with the same two releases.
+    The mock seeds Kraftwerk (an artist) and Kling Klang (a label). Its explore answers
+    Kraftwerk as itself and any other label as Warp Records, and every expand with the same two releases.
     """
     page.goto(explore_url)
     placeholder = page.locator("#graphPlaceholder")
@@ -86,7 +97,7 @@ def test_an_answer_that_seeds_the_graph_explores_it_on_an_empty_page(page: Page,
     labels = page.locator("#graphContainer .node-label")
     # The first entity is centred the way a search centres it, the second drawn beside it, and
     # both with their releases.
-    expect(labels.filter(has_text=re.compile(r"^Radiohead$"))).to_have_count(1, timeout=15_000)
+    expect(labels.filter(has_text=re.compile(r"^Kraftwerk$"))).to_have_count(1, timeout=15_000)
     expect(labels.filter(has_text=re.compile(r"^Warp Records$"))).to_have_count(1, timeout=15_000)
     expect(labels.filter(has_text=re.compile(r"^OK Computer$"))).to_have_count(1)
     expect(placeholder).to_be_hidden()
@@ -105,7 +116,7 @@ def test_an_answer_that_seeds_the_graph_explores_it_on_an_empty_page(page: Page,
             };
         }"""
     )
-    assert graph["centre"] == "Radiohead"
+    assert graph["centre"] == "Kraftwerk"
     assert graph["roots"] == ["Warp Records"]
     # No dot is drawn loose, and the release both put out is drawn once, linked to both.
     assert graph["bare"] == []
