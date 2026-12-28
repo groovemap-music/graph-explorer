@@ -74,3 +74,22 @@ def test_image_is_served_with_declared_size(client: TestClient) -> None:
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", png[16:24]) == (1200, 630)
     assert client.get("/social/og-image.png").headers["content-type"] == "image/png"
+
+
+def test_start_warns_once_when_public_url_is_unset() -> None:
+    from structlog.testing import capture_logs
+
+    for configured, expected in (({}, 1), ({"PUBLIC_URL": "https://x.example"}, 0)):
+        config = RuntimeConfig.from_environment(configured)
+        assert config.public_url_configured is bool(configured)
+        with (
+            patch.object(service, "_runtime_config", config),
+            patch.object(service, "HealthServer") as health_server,
+            capture_logs() as logs,
+            TestClient(service.app) as test_client,
+        ):
+            health_server.return_value = MagicMock()
+            test_client.get("/")
+            test_client.get("/")
+        warned = [log for log in logs if "PUBLIC_URL is not set" in log["event"]]
+        assert len(warned) == expected

@@ -3,7 +3,9 @@
 import asyncio
 import copy
 import json
+import os
 import socket
+import subprocess
 import sys
 from collections.abc import AsyncGenerator  # noqa: TC003  # Required for runtime annotation evaluation.
 from contextlib import asynccontextmanager
@@ -109,6 +111,12 @@ MOCK_STRATA_ARTISTS: dict[str, dict[str, Any]] = {
     "the placeholder band": {"id": "9001", "name": "The Placeholder Band", "release_count": 169, "label_count": 4, "alias_count": 2},
     "overlong catalog": {"id": "too-large", "name": "Overlong Catalog", "release_count": 1356055, "label_count": 900, "alias_count": 0},
     "slow reader": {"id": "timeout", "name": "Slow Reader", "release_count": 80000, "label_count": 40, "alias_count": 0},
+}
+# The entities the page's example chips name (index.html, #graphExamples). Each answers as itself, so a
+# chip draws the artist or genre it names and not the mock's default centre.
+MOCK_EXAMPLE_ENTITIES: dict[tuple[str, str], dict[str, Any]] = {
+    ("artist", "kraftwerk"): {"id": "3", "name": "Kraftwerk", "release_count": 31, "label_count": 3, "alias_count": 1},
+    ("genre", "electronic"): {"id": "Electronic", "name": "Electronic", "artist_count": 800, "label_count": 150, "style_count": 40},
 }
 # The release years the timeline scrubber spans.
 MOCK_YEAR_RANGE: dict[str, int] = {"min_year": 1985, "max_year": 2026}
@@ -572,8 +580,13 @@ INSIGHTS_GENRE_TREND = [
 ]
 
 
-def create_test_app(*, serve_static: bool = True) -> FastAPI:
-    """Create the mock Catalog API, with the built page mounted at / unless the real app serves it."""
+def create_test_app(*, serve_static: bool = True, accept_any_sign_in: bool = False) -> FastAPI:
+    """Create the mock Catalog API, with the built page mounted at / unless the real app serves it.
+
+    `accept_any_sign_in` is for `just demo` only: any non-empty email and password sign in. It is a
+    parameter of this test module, set by the `--demo` command line and by nothing in the environment.
+    The shipped application never imports this module, so it cannot reach that behaviour.
+    """
     app = FastAPI(
         title="GrooveMap Graph Explorer Test",
         version="0.1.0",
@@ -605,11 +618,11 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
 
     @app.post("/api/auth/login")
     async def auth_login(request: Request) -> JSONResponse:
-        """Accept test@example.com / testpassword; reject everything else."""
+        """Accept test@example.com / testpassword and reject everything else, or any pair in the demo."""
         body = await request.json()
         email = body.get("email", "")
         password = body.get("password", "")
-        if email == "test@example.com" and password == "testpassword":
+        if (email == "test@example.com" and password == "testpassword") or (accept_any_sign_in and email and password):
             return JSONResponse(
                 content={
                     "access_token": MOCK_TOKEN,
@@ -983,6 +996,9 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
         ]
         if "biggest labels" in query.lower():
             actions.insert(0, {"type": "switch_pane", "pane": "insights"})
+        if "unknown credits" in query.lower():
+            # A person the catalog has no credits for: the credits route answers 404.
+            actions = [{"type": "show_credits", "name": "Nobody Known", "entity_type": "artist"}]
         if "every action" in query.lower():
             # The seven actions the 2026-12-14 ship-readiness judge sent (gm-graph-explorer-nufl).
             actions = [
@@ -1034,6 +1050,7 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
         result = MOCK_EXPLORE_RESULTS.get(entity_type)
         if entity_type == "artist":
             result = MOCK_STRATA_ARTISTS.get(name.lower(), result)
+        result = MOCK_EXAMPLE_ENTITIES.get((entity_type, name.lower()), result)
         if entity_type == "label" and name == MOCK_SHARED_LABEL_NAME:
             if id is None:
                 return _shared_label_ambiguous()
@@ -1233,9 +1250,10 @@ def create_test_app(*, serve_static: bool = True) -> FastAPI:
     ) -> JSONResponse:
         if (node_id, type) in MOCK_SLASH_NAMED_NODES:
             return JSONResponse(content=MOCK_SLASH_NAMED_NODES[node_id, type])
+        named = MOCK_EXAMPLE_ENTITIES.get((type.lower(), node_id.lower()))
         details: dict[str, Any] = {
             "id": node_id,
-            "name": "Radiohead",
+            "name": named["name"] if named else "Radiohead",
             "genres": ["Rock", "Electronic"],
             "styles": ["Alternative Rock", "Art Rock"],
             "release_count": 42,
@@ -1365,9 +1383,15 @@ def create_catalog_app() -> FastAPI:
     return create_test_app(serve_static=False)
 
 
-def serve(listener_fd: int) -> None:
-    """Serve the mock Catalog API on a listening socket the E2E session bound and passed down."""
-    config = uvicorn.Config(create_catalog_app, factory=True, log_level="warning", access_log=False)
+def create_demo_catalog_app() -> FastAPI:
+    """The mock Catalog API for `just demo`: the same routes, and any email and password sign in."""
+    return create_test_app(serve_static=False, accept_any_sign_in=True)
+
+
+def serve(listener_fd: int, *, demo_catalog: bool = False) -> None:
+    """Serve the mock Catalog API on a listening socket the caller bound and passed down."""
+    factory = create_demo_catalog_app if demo_catalog else create_catalog_app
+    config = uvicorn.Config(factory, log_level="warning", access_log=False, factory=True)
     uvicorn.Server(config).run(sockets=[socket.socket(fileno=listener_fd)])
 
 
@@ -1376,13 +1400,45 @@ DEFAULT_DEMO_PORT = 8006
 
 
 def demo(port: int = DEFAULT_DEMO_PORT) -> None:
-    """Serve the mock catalog and the built page on loopback so a visitor can try the app without catalog-api."""
-    print(f"GrooveMap Graph Explorer demo (mock catalog data): http://{DEMO_HOST}:{port}", flush=True)
-    uvicorn.run(create_test_app, factory=True, host=DEMO_HOST, port=port, log_level="warning", access_log=False)
+    """Serve the real application and its proxy on loopback, in front of the mock catalog on loopback.
+
+    The browser talks to `explore.explore:app` as in production (security headers, filled link-preview
+    tags, the contract-checked proxy). That app's upstream is the mock catalog on another loopback
+    port, so no request leaves the machine.
+    """
+    with socket.create_server((DEMO_HOST, 0)) as catalog, socket.create_server((DEMO_HOST, port)) as app:
+        catalog_url = f"http://{DEMO_HOST}:{catalog.getsockname()[1]}"
+        app_url = f"http://{DEMO_HOST}:{app.getsockname()[1]}"
+        mock = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "tests.explore_test_app", "--demo-catalog", str(catalog.fileno())],
+            pass_fds=(catalog.fileno(),),
+        )
+        environment = {**os.environ, "API_BASE_URL": catalog_url, "PUBLIC_URL": app_url, "HEALTH_PORT": "0"}
+        real = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "uvicorn", "explore.explore:app", "--fd", str(app.fileno()), "--log-level", "warning"],
+            pass_fds=(app.fileno(),),
+            env=environment,
+        )
+    print(f"GrooveMap Graph Explorer demo (real app and proxy, mock catalog data, any sign-in): {app_url}", flush=True)
+    try:
+        real.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for process in (real, mock):
+            process.terminate()
+        for process in (real, mock):
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--demo"]:
         demo(int(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_DEMO_PORT)
+    elif sys.argv[1:2] == ["--demo-catalog"]:
+        serve(int(sys.argv[2]), demo_catalog=True)
     else:
         serve(int(sys.argv[1]))

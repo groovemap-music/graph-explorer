@@ -86,7 +86,7 @@ e2e-post:
 e2e: web-build
     bash scripts/e2e-with-coverage.sh
 
-# Serve the page with the mock catalog from tests/explore_test_app.py on http://127.0.0.1:${DEMO_PORT:-8006}; no catalog-api needed.
+# Serve the real app and proxy on http://127.0.0.1:${DEMO_PORT:-8006}, in front of the mock catalog from tests/explore_test_app.py (loopback only); no catalog-api needed.
 demo: web-build
     uv run python -m tests.explore_test_app --demo "${DEMO_PORT:-8006}"
 

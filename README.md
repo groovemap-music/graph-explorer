@@ -12,10 +12,11 @@ application, read the [user guide](docs/user-guide.md).
 
 ## Try it without catalog-api
 
-`just demo` serves the built page on <http://127.0.0.1:8006> (set `DEMO_PORT` to change it) with the
-mock catalog from `tests/explore_test_app.py`, the one the end-to-end tests use. Search for
+`just demo` serves the built page on <http://127.0.0.1:8006> (set `DEMO_PORT` to change it) through the real
+application and its `/api` proxy, in front of the mock catalog from `tests/explore_test_app.py`, the one the
+end-to-end tests use. Both listen on loopback only and nothing leaves your machine. Search for
 "The Placeholder Band" and open Strata, or open Genres for the atlas. The data is invented, and
-any sign-in is accepted. It needs the tools from the quick start, and nothing else.
+in the demo any email and password sign in. It needs the tools from the quick start, and nothing else.
 
 ```bash
 mise install
@@ -39,8 +40,11 @@ Run from the checkout:
 mise install
 just setup
 just web-build                                    # generate the CSS and vendor assets the page needs
-API_BASE_URL=http://localhost:8004 uv run graph-explorer
+API_BASE_URL=http://localhost:8004 PUBLIC_URL=https://explorer.example.org uv run graph-explorer
 ```
+
+Set `PUBLIC_URL` to the origin people reach your copy at. It goes into the page's link-preview tags;
+left unset, a shared link previews as `https://groovemap.music`, and startup logs a warning.
 
 Or run the container image:
 
@@ -48,7 +52,7 @@ Or run the container image:
 mise install
 just image
 docker run --rm -p 8006:8006 -p 8007:8007 \
-  -e API_BASE_URL=http://host.docker.internal:8004 graph-explorer:local
+  -e API_BASE_URL=http://host.docker.internal:8004 -e PUBLIC_URL=https://explorer.example.org graph-explorer:local
 ```
 
 The service logs to `/logs/graph-explorer.log` when that file is writable (as in the container image)
