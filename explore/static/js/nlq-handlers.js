@@ -7,8 +7,10 @@
  * target that is skipped silently is an action ticked as done that did nothing
  * (gm-graph-explorer-nufl).
  *
- * All handlers are sync. Async subsystem work (a path search, a credits load) is started here and
- * reports its own outcome in its pane; the applier waits for none of it.
+ * A handler that starts async work (an explore, a path search, a credits load) returns its promise:
+ * the applier ticks that action only when the promise resolves, and names it as failed when it
+ * rejects, so "✓ Found a path" is never shown before there is a result. A handler that has nothing
+ * to wait for returns nothing.
  */
 
 // Find Path connects these kinds of entity (the pane's type menus and catalog-api's find_path), and
@@ -71,23 +73,29 @@ export function buildHandlers({ app, services = null }) {
                 throw new Error(`Explore centres artists, genres, labels and styles, not a ${entities[0].entity_type}`);
             }
             const addRoot = need(app.graph, 'addExploreRoot', 'The graph');
-            const addAll = (list) => {
-                for (const e of list) {
-                    Promise.resolve(addRoot(e.name, e.entity_type))
-                        .catch((err) => console.error('❌ Ask could not add to the graph', e.name, err));
+            // Resolves the names that were not drawn (none when every one was).
+            const addAll = (list) => Promise.all(list.map(async (e) => {
+                try {
+                    return (await addRoot(e.name, e.entity_type)) ? null : e.name;
+                } catch (err) {
+                    console.error('❌ Ask could not add to the graph', e.name, err);
+                    return e.name;
                 }
+            })).then((names) => names.filter(Boolean));
+            const refuse = (missing) => {
+                if (missing.length) throw new Error(`${missing.join(', ')} could not be added`);
             };
             if (!replace && app.graph.nodes?.length) {
-                addAll(seeds);
-                return;
+                return addAll(seeds).then(refuse);
             }
-            const load = need(app, '_loadExplore', 'Explore');
+            const exploreFor = need(app, '_exploreFor', 'Explore');
             const [first, ...rest] = seeds;
             // The explore reports its own failure where the graph would be; the rest join only a
             // graph it drew, and only if no newer explore replaced it meanwhile.
-            Promise.resolve(load(first.name, first.entity_type))
-                .then((loaded) => { if (loaded) addAll(rest); })
-                .catch((err) => console.error('❌ Ask could not explore', first.name, err));
+            return Promise.resolve(exploreFor(first.name, first.entity_type)).then(async (loaded) => {
+                if (!loaded) throw new Error(`nothing was drawn for ${first.name}`);
+                refuse(await addAll(rest));
+            });
         },
         findPath: ({ from, to, from_type, to_type }) => {
             for (const type of [from_type, to_type]) {
@@ -97,7 +105,15 @@ export function buildHandlers({ app, services = null }) {
             }
             const find = need(service('pathFinder'), 'find', 'Find Path');
             switchPane('path');
-            find({ from, to, fromType: from_type, toType: to_type });
+            return Promise.resolve(find({ from, to, fromType: from_type, toType: to_type })).then((outcome) => {
+                if (outcome === undefined || outcome === 'found') return;
+                throw new Error({
+                    none: `there is no path from ${from} to ${to}`,
+                    notFound: `${from} or ${to} is not in the catalog`,
+                    ambiguous: 'a label name matches several labels: pick one in Find Path',
+                    empty: 'both ends are needed',
+                }[outcome] ?? `the path search from ${from} to ${to} failed`);
+            });
         },
         showCredits: ({ name, entity_type }) => {
             // The Credits pane lists what one person is credited with. In the catalog a credited
@@ -108,8 +124,15 @@ export function buildHandlers({ app, services = null }) {
             const show = need(service('creditsPanel'), 'showPerson', 'The Credits pane');
             // Select the person before the pane opens, so opening it loads them and not the
             // leaderboard it shows when nobody is selected.
-            show(name);
+            const shown = show(name);
             switchPane('credits');
+            return Promise.resolve(shown).then((problem) => {
+                if (problem) {
+                    throw new Error(problem.status === 404
+                        ? `the catalog has no credits for ${name}`
+                        : `the credits for ${name} could not be loaded`);
+                }
+            });
         },
         highlightPath: ({ nodes }) => {
             const matched = need(app.graph, 'highlightPath', 'The graph')(nodes);
@@ -119,12 +142,18 @@ export function buildHandlers({ app, services = null }) {
             if (!EXPLORE_TYPES.has(entity_type)) {
                 throw new Error(`Explore centres artists, genres, labels and styles, not a ${entity_type}`);
             }
-            need(app, '_loadExplore', 'Explore')(name, entity_type);
+            return Promise.resolve(need(app, '_exploreFor', 'Explore')(name, entity_type)).then((loaded) => {
+                if (!loaded) throw new Error(`nothing was drawn for ${name}`);
+            });
         },
         openInsightTile: ({ tile_id }) => {
             // openTile throws for a tile it does not have, before the pane changes.
-            need(service('insightsPanel'), 'openTile', 'The Insights pane')(tile_id);
+            const panel = service('insightsPanel');
+            need(panel, 'openTile', 'The Insights pane')(tile_id);
             switchPane('insights');
+            return Promise.resolve(need(panel, 'settled', 'The Insights pane')()).then(() => {
+                if (panel.unavailable) throw new Error('GrooveMap cannot load its insights right now');
+            });
         },
         suggestFollowups: ({ queries }) => {
             need(app.nlq, 'setFollowups', 'The Ask pill')(queries);
@@ -139,11 +168,16 @@ export function buildSnapshotter({ app }) {
             graph: app.graph?.snapshot?.() ?? null,
             trendRange: app.trends?.getRange?.() ?? null,
             timelineYear: app.timeline?.currentYear ?? null,
+            // The search the graph answers, so Undo puts the box and the address back with it.
+            search: app.currentQuery
+                ? { name: app.currentQuery, type: app.searchType, id: app.currentQueryId ?? null, artist: app.currentArtist ?? null }
+                : { name: null, type: null, id: null, artist: null },
         }),
         restore: (snap) => {
             if (!snap) return;
             if (snap.pane) app._switchPane?.(snap.pane);
             if (snap.graph) app.graph?.restore?.(snap.graph);
+            if (snap.search) app._restoreSearch?.(snap.search);
             if (snap.trendRange) app.trends?.setRange?.(snap.trendRange.from, snap.trendRange.to);
             else if ('trendRange' in snap && app.trends?.getRange?.()) app.trends.clearRange?.();
             const year = snap.timelineYear ?? null;

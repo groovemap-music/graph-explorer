@@ -26,7 +26,7 @@ export function initNlq({ app, apiClient, mountId = 'nlqPillMount' }) {
         }),
         onSubmit: (query) => _submit({ query, app, apiClient, applier, pill }),
         onUndo: () => applier.undo(),
-        onEntityClick: (name, type) => app._loadExplore?.(name, type),
+        onEntityClick: (name, type) => app._exploreFor?.(name, type),
     });
     // The suggest_followups action's target (nlq-handlers.js): the chips under the answer.
     app.nlq = { setFollowups: (queries) => pill.setFollowups(queries) };
@@ -58,7 +58,7 @@ function _submit({ query, app, apiClient, applier, pill }) {
         () => {},
         (result) => {
             applyOnce(result.actions);
-            pill.setAnswer({
+            const show = () => pill.setAnswer({
                 summary: result.summary || '',
                 entities: result.entities || [],
                 // Use the applier's own record of what it actually applied —
@@ -68,7 +68,14 @@ function _submit({ query, app, apiClient, applier, pill }) {
                 appliedActions: counts.appliedActions,
                 skipped: counts.skipped,
                 failed: counts.failed,
+                pendingActions: counts.pendingActions,
             });
+            // An action that waits on a result (a path, credits, the graph) is ticked, or named as
+            // failed, only once that result is in. Answers with nothing to wait for show at once.
+            const answerId = show();
+            if (counts.waiting) {
+                counts.settled.then(() => pill.updateActions(answerId, counts));
+            }
         },
         (err) => {
             console.error('❌ NLQ stream error', err);

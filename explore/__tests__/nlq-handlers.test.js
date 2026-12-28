@@ -18,7 +18,7 @@ function makeApp() {
     return {
         activePane: 'explore',
         _switchPane: vi.fn(),
-        _loadExplore: vi.fn().mockResolvedValue(true),
+        _exploreFor: vi.fn().mockResolvedValue(true),
         graph: {
             centerName: 'Kraftwerk',
             nodes: [],
@@ -37,7 +37,7 @@ function makeServices() {
     return {
         pathFinder: { find: vi.fn() },
         creditsPanel: { showPerson: vi.fn() },
-        insightsPanel: { openTile: vi.fn() },
+        insightsPanel: { openTile: vi.fn(), settled: vi.fn().mockResolvedValue(undefined), unavailable: false },
     };
 }
 
@@ -63,10 +63,10 @@ describe('Ask actions whose target is missing (gm-graph-explorer-nufl)', () => {
         expect(app._switchPane).not.toHaveBeenCalled();
     });
 
-    it('all apply, each reaching its real target, when the page has them', () => {
+    it('all apply, each reaching its real target, when the page has them', async () => {
         const app = makeApp();
         const services = makeServices();
-        const result = applyWith(app, services, JUDGE_ACTIONS);
+        const result = await applyWith(app, services, JUDGE_ACTIONS).settled;
 
         expect(result.failed).toEqual([]);
         expect(result.applied).toBe(7);
@@ -114,10 +114,10 @@ describe('buildHandlers', () => {
 
         it('explores the first entity, then draws the rest beside it once it is drawn', async () => {
             let drawn;
-            app._loadExplore.mockReturnValue(new Promise((resolve) => { drawn = resolve; }));
+            app._exploreFor.mockReturnValue(new Promise((resolve) => { drawn = resolve; }));
             handlers.seedGraph({ entities: SEEDS, replace: true });
 
-            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app._exploreFor).toHaveBeenCalledWith('Kraftwerk', 'artist');
             // Nothing joins a graph that is not drawn yet.
             await settle();
             expect(app.graph.addExploreRoot).not.toHaveBeenCalled();
@@ -130,14 +130,13 @@ describe('buildHandlers', () => {
         it('explores into an empty graph even when the answer did not ask to replace it', async () => {
             handlers.seedGraph({ entities: SEEDS.slice(0, 2), replace: false });
             await settle();
-            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app._exploreFor).toHaveBeenCalledWith('Kraftwerk', 'artist');
             expect(app.graph.addExploreRoot.mock.calls).toEqual([['Kling Klang', 'label']]);
         });
 
         it('adds the rest to nothing when the first explore drew nothing', async () => {
-            app._loadExplore.mockResolvedValue(false);
-            handlers.seedGraph({ entities: SEEDS, replace: true });
-            await settle();
+            app._exploreFor.mockResolvedValue(false);
+            await expect(handlers.seedGraph({ entities: SEEDS, replace: true })).rejects.toThrow(/nothing was drawn for Kraftwerk/);
             expect(app.graph.addExploreRoot).not.toHaveBeenCalled();
         });
 
@@ -145,7 +144,7 @@ describe('buildHandlers', () => {
             app.graph.nodes = [{ id: 'center-1', isCenter: true }];
             handlers.seedGraph({ entities: SEEDS.slice(0, 2), replace: false });
             await settle();
-            expect(app._loadExplore).not.toHaveBeenCalled();
+            expect(app._exploreFor).not.toHaveBeenCalled();
             expect(app.graph.addExploreRoot.mock.calls).toEqual([['Kraftwerk', 'artist'], ['Kling Klang', 'label']]);
         });
 
@@ -153,43 +152,43 @@ describe('buildHandlers', () => {
             app.graph.nodes = [{ id: 'center-1', isCenter: true }];
             handlers.seedGraph({ entities: SEEDS.slice(0, 1), replace: true });
             await settle();
-            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app._exploreFor).toHaveBeenCalledWith('Kraftwerk', 'artist');
             expect(app.graph.addExploreRoot).not.toHaveBeenCalled();
         });
 
         it('centres the first entity Explore can centre, passing over a release', async () => {
             handlers.seedGraph({ entities: [{ name: 'Autobahn', entity_type: 'release' }, ...SEEDS.slice(0, 2)], replace: true });
             await settle();
-            expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+            expect(app._exploreFor).toHaveBeenCalledWith('Kraftwerk', 'artist');
             expect(app.graph.addExploreRoot.mock.calls).toEqual([['Kling Klang', 'label']]);
         });
 
         it('says Explore cannot centre releases when that is all there is, and loads nothing', () => {
             expect(() => handlers.seedGraph({ entities: [{ name: 'Autobahn', entity_type: 'release' }], replace: true }))
                 .toThrow(/not a release/);
-            expect(app._loadExplore).not.toHaveBeenCalled();
+            expect(app._exploreFor).not.toHaveBeenCalled();
         });
 
         it('throws with nothing to add, and loads nothing', () => {
             expect(() => handlers.seedGraph({ entities: [], replace: true })).toThrow(/no entities/);
-            expect(app._loadExplore).not.toHaveBeenCalled();
+            expect(app._exploreFor).not.toHaveBeenCalled();
         });
 
         it('throws when the graph cannot take more than one entity, and loads nothing', () => {
             delete app.graph.addExploreRoot;
             expect(() => handlers.seedGraph({ entities: SEEDS, replace: true })).toThrow(/The graph is not available/);
-            expect(app._loadExplore).not.toHaveBeenCalled();
+            expect(app._exploreFor).not.toHaveBeenCalled();
         });
     });
 
-    it('focusNode triggers _loadExplore', () => {
+    it('focusNode triggers _exploreFor', () => {
         handlers.focusNode({ name: 'Kraftwerk', entity_type: 'artist' });
-        expect(app._loadExplore).toHaveBeenCalledWith('Kraftwerk', 'artist');
+        expect(app._exploreFor).toHaveBeenCalledWith('Kraftwerk', 'artist');
     });
 
     it('focusNode says Explore cannot centre a release, and loads nothing', () => {
         expect(() => handlers.focusNode({ name: 'Autobahn', entity_type: 'release' })).toThrow(/not a release/);
-        expect(app._loadExplore).not.toHaveBeenCalled();
+        expect(app._exploreFor).not.toHaveBeenCalled();
     });
 
     it('setTrendRange throws when there is no trends chart', () => {
@@ -242,10 +241,102 @@ describe('buildHandlers', () => {
         });
     });
 
+    describe('an action that waits on a result is ticked only after it (F5)', () => {
+        const settle = async (actions) => {
+            const result = applyWith(app, services, actions);
+            return result;
+        };
+
+        it('does not tick a path until the search came back, and ticks it when it found one', async () => {
+            let answer;
+            services.pathFinder.find.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+            const result = await settle([{ type: 'find_path', from: 'A', to: 'B', from_type: 'artist', to_type: 'artist' }]);
+            expect(result.waiting).toBe(true);
+            expect(result.appliedActions).toEqual([]);
+            answer('found');
+            await result.settled;
+            expect(result.appliedTypes).toEqual(['find_path']);
+            expect(result.failed).toEqual([]);
+        });
+
+        it.each([
+            ['none', /no path from A to B/],
+            ['notFound', /not in the catalog/],
+            ['error', /failed/],
+            ['ambiguous', /several labels/],
+        ])('names a path search that ended %s as a failure', async (outcome, reason) => {
+            services.pathFinder.find.mockResolvedValue(outcome);
+            const result = await settle([{ type: 'find_path', from: 'A', to: 'B', from_type: 'artist', to_type: 'artist' }]);
+            await result.settled;
+            expect(result.appliedActions).toEqual([]);
+            expect(result.skipped).toBe(1);
+            expect(result.failed[0].reason).toMatch(reason);
+        });
+
+        it('names credits that could not load as a failure, and a 404 as having none', async () => {
+            const act = [{ type: 'show_credits', name: 'Kraftwerk', entity_type: 'artist' }];
+            services.creditsPanel.showPerson.mockResolvedValue(Object.assign(new Error('x'), { status: 404 }));
+            let result = await settle(act);
+            await result.settled;
+            expect(result.appliedActions).toEqual([]);
+            expect(result.failed[0].reason).toMatch(/no credits for Kraftwerk/);
+
+            services.creditsPanel.showPerson.mockResolvedValue(new Error('boom'));
+            result = await settle(act);
+            await result.settled;
+            expect(result.failed[0].reason).toMatch(/could not be loaded/);
+        });
+
+        it('ticks credits once they are shown', async () => {
+            services.creditsPanel.showPerson.mockResolvedValue(null);
+            const result = await settle([{ type: 'show_credits', name: 'Kraftwerk', entity_type: 'artist' }]);
+            await result.settled;
+            expect(result.appliedTypes).toEqual(['show_credits']);
+        });
+
+        it('names an Insights pane that could not load as a failure', async () => {
+            services.insightsPanel.unavailable = true;
+            const result = await settle([{ type: 'open_insight_tile', tile_id: 'top_artists' }]);
+            await result.settled;
+            expect(result.appliedActions).toEqual([]);
+            expect(result.failed[0].reason).toMatch(/cannot load its insights/);
+        });
+
+        it('names a focus that drew nothing as a failure', async () => {
+            app._exploreFor.mockResolvedValue(false);
+            const result = await settle([{ type: 'focus_node', name: 'Nobody', entity_type: 'artist' }]);
+            await result.settled;
+            expect(result.appliedActions).toEqual([]);
+            expect(result.failed[0].reason).toMatch(/nothing was drawn for Nobody/);
+        });
+
+        it('names the entities an answer could not add, and does not tick it', async () => {
+            app.graph.nodes = [{ id: 'x' }];
+            app.graph.addExploreRoot.mockImplementation(async (name) => name !== 'Nobody');
+            const result = await settle([{ type: 'seed_graph', replace: false, entities: [
+                { name: 'Kraftwerk', entity_type: 'artist' }, { name: 'Nobody', entity_type: 'artist' },
+            ] }]);
+            await result.settled;
+            expect(result.appliedActions).toEqual([]);
+            expect(result.failed[0].reason).toBe('Nobody could not be added');
+        });
+
+        it('adds several entities at once without throwing', async () => {
+            app.graph.nodes = [{ id: 'x' }];
+            const result = await settle([{ type: 'seed_graph', replace: false, entities: [
+                { name: 'A', entity_type: 'artist' }, { name: 'B', entity_type: 'label' }, { name: 'C', entity_type: 'genre' },
+            ] }]);
+            await result.settled;
+            expect(app.graph.addExploreRoot).toHaveBeenCalledTimes(3);
+            expect(result.failed).toEqual([]);
+            expect(result.appliedTypes).toEqual(['seed_graph']);
+        });
+    });
+
     describe('showCredits', () => {
         it('opens the person in the Credits pane, selecting them before the pane opens', () => {
             const order = [];
-            services.creditsPanel.showPerson.mockImplementation(() => order.push('person'));
+            services.creditsPanel.showPerson.mockImplementation(() => { order.push('person'); return Promise.resolve(null); });
             app._switchPane.mockImplementation(() => order.push('pane'));
             handlers.showCredits({ name: 'Conny Plank', entity_type: 'artist' });
             expect(services.creditsPanel.showPerson).toHaveBeenCalledWith('Conny Plank');
@@ -322,6 +413,18 @@ describe('buildSnapshotter', () => {
         expect(app.graph.snapshot).toHaveBeenCalled();
         expect(s.trendRange).toEqual({ from: 1980, to: 1990 });
         expect(s.timelineYear).toBe(1975);
+    });
+
+    it('captures the search the graph answers, and puts it back on restore (F17)', () => {
+        app.currentQuery = 'Kraftwerk';
+        app.searchType = 'artist';
+        app.currentArtist = { id: '1', name: 'Kraftwerk' };
+        app._restoreSearch = vi.fn();
+        const snapshotter = buildSnapshotter({ app });
+        const s = snapshotter.capture();
+        expect(s.search).toEqual({ name: 'Kraftwerk', type: 'artist', id: null, artist: { id: '1', name: 'Kraftwerk' } });
+        snapshotter.restore(s);
+        expect(app._restoreSearch).toHaveBeenCalledWith(s.search);
     });
 
     it('restore dispatches to graph and pane', () => {

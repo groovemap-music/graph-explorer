@@ -1361,6 +1361,37 @@ describe('ExploreApp helper methods', () => {
         });
     });
 
+    describe('ExploreApp._exploreFor (an Ask answer that draws a graph, F17)', () => {
+        it('puts the search box, the address and the Table view on what the graph now shows', async () => {
+            const app = new ExploreApp();
+            const pushStateSpy = vi.spyOn(history, 'pushState');
+            window.apiClient.explore.mockResolvedValue(null);
+            const load = vi.spyOn(app, '_loadExplore').mockResolvedValue(true);
+            expect(await app._exploreFor('Kraftwerk', 'artist')).toBe(true);
+
+            expect(document.getElementById('searchInput').value).toBe('Kraftwerk');
+            expect(app.currentQuery).toBe('Kraftwerk');
+            expect(app.searchType).toBe('artist');
+            expect(pushStateSpy).toHaveBeenCalledWith({ name: 'Kraftwerk', type: 'artist' }, '', expect.stringContaining('name=Kraftwerk'));
+            expect(load).toHaveBeenCalledWith('Kraftwerk', 'artist', null);
+        });
+
+        it('restores the earlier search for Undo, the box and the address with it', () => {
+            const app = new ExploreApp();
+            const replace = vi.spyOn(history, 'replaceState');
+            app._restoreSearch({ name: 'Radiohead', type: 'artist', id: null, artist: { id: '7', name: 'Radiohead' } });
+            expect(document.getElementById('searchInput').value).toBe('Radiohead');
+            expect(app.currentQuery).toBe('Radiohead');
+            expect(app.currentArtist).toEqual({ id: '7', name: 'Radiohead' });
+            expect(replace).toHaveBeenCalledWith({ name: 'Radiohead', type: 'artist' }, '', expect.stringContaining('name=Radiohead'));
+
+            app._restoreSearch({ name: null, type: null, id: null, artist: null });
+            expect(document.getElementById('searchInput').value).toBe('');
+            expect(app.currentArtist).toBeNull();
+            expect(replace).toHaveBeenLastCalledWith(null, '', window.location.pathname);
+        });
+    });
+
     describe('ExploreApp._handleLogin - validation', () => {
         it('should show error when email or password missing', async () => {
             const app = new ExploreApp();
@@ -2738,6 +2769,23 @@ describe('ExploreApp helper methods', () => {
 
             expect(app.graph.setExploreData).not.toHaveBeenCalled();
         });
+        it('answers false, and does not hang, when a newer explore takes over the expansions callback', async () => {
+            window.apiClient.explore.mockResolvedValue({ center: { id: 'A', type: 'artist' }, categories: [] });
+            window.authManager.isLoggedIn.mockReturnValue(false);
+            const app = new ExploreApp();
+            // Expansions that never complete on their own: the graph's single callback is all there is.
+            app.graph.setExploreData = vi.fn(() => { app.graph._pendingExpands = 2; });
+            app.graph.nodes = [];
+
+            const first = app._loadExplore('A', 'artist');
+            await vi.waitFor(() => expect(app.graph.setExploreData).toHaveBeenCalledTimes(1));
+            const second = app._loadExplore('B', 'artist');
+            await expect(first).resolves.toBe(false);
+            await vi.waitFor(() => expect(app.graph.setExploreData).toHaveBeenCalledTimes(2));
+            app.graph.onExpandsComplete();
+            await expect(second).resolves.toBe(true);
+        });
+
         it('says it drew nothing when a newer explore replaces its graph while the timeline loads (gm-graph-explorer-wxdx)', async () => {
             window.apiClient.explore.mockResolvedValue({ center: { id: 'A', type: 'artist' }, categories: [] });
             window.authManager.isLoggedIn.mockReturnValue(false);

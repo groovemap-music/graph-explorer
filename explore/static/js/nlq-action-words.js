@@ -108,6 +108,25 @@ export function describeApplied(action) {
     }
 }
 
+// An action still waiting on its result: what is under way, never what is done.
+const PENDING = {
+    seed_graph: (a) => (a.replace ? 'Replacing the graph' : 'Adding to the graph'),
+    focus_node: (a) => (a.name ? `Focusing on ${a.name}` : 'Focusing on a node'),
+    find_path: (a) => `Looking for a path from ${a.from} to ${a.to}`,
+    show_credits: (a) => (a.name ? `Opening credits for ${a.name}` : 'Opening credits'),
+    open_insight_tile: () => 'Opening an Insights tile',
+};
+
+/** Words for an action that was started and has not come back yet. */
+export function describePending(action) {
+    const a = action || {};
+    try {
+        return Object.hasOwn(PENDING, a.type) ? PENDING[a.type](a) : 'Working on the view';
+    } catch {
+        return 'Working on the view';
+    }
+}
+
 /** Words for an action that failed, with the reason the applier gave. */
 export function describeFailed({ type, reason } = {}) {
     let words = Object.hasOwn(FAILED, type) ? FAILED[type] : null;

@@ -1846,6 +1846,14 @@ describe('CreditsPanel', () => {
             expect(select).toHaveBeenCalledWith('Conny Plank');
         });
 
+        it('resolves null when the credits are shown, and the error when they are not', async () => {
+            vi.spyOn(window.creditsPanel, '_loadPersonData').mockResolvedValueOnce(null);
+            expect(await window.creditsPanel.showPerson('Conny Plank')).toBeNull();
+            const failure = new Error('HTTP 404');
+            vi.spyOn(window.creditsPanel, '_loadPersonData').mockResolvedValueOnce(failure);
+            expect(await window.creditsPanel.showPerson('Conny Plank')).toBe(failure);
+        });
+
         it('makes them the current person, so opening the pane does not load the leaderboard instead', () => {
             window.creditsPanel.showPerson('Conny Plank');
             expect(window.creditsPanel._currentPerson).toBe('Conny Plank');

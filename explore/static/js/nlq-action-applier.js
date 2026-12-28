@@ -114,23 +114,29 @@ export class NlqActionApplier {
         });
 
         this._lastSnapshot = this.snapshotter.capture();
-        let applied = 0;
-        let skipped = 0;
-        // Types of actions that were ACTUALLY applied — the caller must use
-        // this (not a map over the raw input) to render the "✓ applied" log,
-        // or a sanitizer-rejected/failed action shows as applied while also
-        // being counted as skipped (migration-regression-cu2.39).
-        const appliedTypes = [];
-        // The sanitized actions themselves, so the answer footer can say what each one did.
-        const appliedActions = [];
-        // Every action that did not apply, with the reason the user is shown. The user guide
-        // promises "Unsupported actions remain visible as failures", so a failure is named, not
-        // only counted.
-        const failed = [];
-        const fail = (type, reason) => {
-            skipped += 1;
-            failed.push({ type: String(type ?? 'unknown'), reason });
+        // `appliedActions` are the sanitized actions that were ACTUALLY applied: the caller must use
+        // them (not a map over the raw input) to render the "✓ applied" log, or a rejected/failed
+        // action shows as applied while also being counted as skipped (migration-regression-cu2.39).
+        // `failed` names every action that did not apply, with the reason the user is shown ("Unsupported
+        // actions remain visible as failures" in the user guide).
+        // A handler that started async work (an explore, a path search) returns a promise. Such an
+        // action is in `pendingActions` until it settles: neither applied nor failed, so nothing ticks
+        // it early. `counts` is updated in place as they settle, and `settled` resolves to it.
+        const counts = {
+            applied: 0,
+            skipped: 0,
+            appliedTypes: [],
+            appliedActions: [],
+            failed: [],
+            pendingActions: [],
+            waiting: false,
+            settled: null,
         };
+        const fail = (type, reason) => {
+            counts.skipped += 1;
+            counts.failed.push({ type: String(type ?? 'unknown'), reason });
+        };
+        const pending = [];
 
         for (const raw of sorted) {
             const sanitizer = SANITIZERS[raw?.type];
@@ -151,17 +157,32 @@ export class NlqActionApplier {
             }
             try {
                 const { type: _type, ...payload } = clean;
-                handler(payload);
-                applied += 1;
-                appliedTypes.push(clean.type);
-                appliedActions.push(clean);
+                const outcome = handler(payload);
+                const done = () => {
+                    counts.applied += 1;
+                    counts.appliedTypes.push(clean.type);
+                    counts.appliedActions.push(clean);
+                };
+                if (typeof outcome?.then === 'function') {
+                    counts.pendingActions.push(clean);
+                    pending.push(outcome.then(done, (err) => {
+                        console.error('❌ NLQ action failed', clean.type, err);
+                        fail(clean.type, err?.message || 'it failed');
+                    }).finally(() => {
+                        counts.pendingActions = counts.pendingActions.filter((a) => a !== clean);
+                    }));
+                } else {
+                    done();
+                }
             } catch (err) {
                 console.error('❌ NLQ action handler failed', clean.type, err);
                 fail(clean.type, err?.message || 'it failed');
             }
         }
 
-        return { applied, skipped, appliedTypes, appliedActions, failed };
+        counts.waiting = pending.length > 0;
+        counts.settled = Promise.all(pending).then(() => counts);
+        return counts;
     }
 
     _handlerFor(type) {
