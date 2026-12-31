@@ -5,6 +5,17 @@ class GraphVisualization {
     static PREWARM_ALPHA = 0.1;
     static PREWARM_MAX_TICKS = 300;
     static PREWARM_BUDGET_MS = 120;
+    // d3 steps the layout once per animation frame, and a frame on a high-density screen can take
+    // far longer than 16.7 ms to paint, so the ~230 steps left after the prewarm took seconds (over
+    // 20 s on a slow runner). Each frame runs the steps it missed, one per STEP_MS elapsed since the
+    // last frame, so the layout takes the same wall-clock time however slow the frames are, and
+    // looks as it always did at 60 fps. A frame never runs more than STEP_MAX_PER_FRAME steps or
+    // spends more than STEP_BUDGET_MS on them, and a gap longer than STEP_PAUSE_MS (a hidden tab)
+    // counts as one frame: the backlog is not replayed.
+    static STEP_MS = 1000 / 60;
+    static STEP_MAX_PER_FRAME = 8;
+    static STEP_BUDGET_MS = 8;
+    static STEP_PAUSE_MS = 500;
     // A node's label is centred this far below the node's edge (dominant-baseline: central).
     static LABEL_OFFSET = 14;
 
@@ -749,7 +760,10 @@ class GraphVisualization {
 
             node.attr('transform', d => `translate(${d.x},${d.y})`);
         };
-        this.simulation.on('tick', place);
+        this.simulation.on('tick', () => {
+            this._advance(this.simulation);
+            place();
+        });
 
         // Run most of the layout before the first frame and fit what it gives, so the graph opens
         // spread out and sized to its box. It used to open as a small cluster at 1:1, with labels on
@@ -785,6 +799,38 @@ class GraphVisualization {
         const { PREWARM_ALPHA, PREWARM_MAX_TICKS, PREWARM_BUDGET_MS } = GraphVisualization;
         const deadline = now() + PREWARM_BUDGET_MS;
         for (let i = 0; i < PREWARM_MAX_TICKS && simulation.alpha() > PREWARM_ALPHA && now() < deadline; i++) {
+            simulation.tick();
+        }
+    }
+
+    /**
+     * How many extra layout steps this frame owes (d3 has already run one): one per STEP_MS that
+     * passed since the previous frame, none for a normal frame, none after a long pause.
+     * @param {number} elapsedMs - time since the previous frame
+     * @returns {number}
+     */
+    static extraSteps(elapsedMs) {
+        const { STEP_MS, STEP_MAX_PER_FRAME, STEP_PAUSE_MS } = GraphVisualization;
+        if (!(elapsedMs > 0) || elapsedMs > STEP_PAUSE_MS) return 0;
+        return Math.min(STEP_MAX_PER_FRAME, Math.max(0, Math.round(elapsedMs / STEP_MS) - 1));
+    }
+
+    /**
+     * Run the layout steps a slow frame missed, so how long the layout takes to settle depends on
+     * the clock, not on how long each frame takes to paint.
+     * @param {object} simulation - the running d3 force simulation
+     */
+    _advance(simulation) {
+        const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        const start = now();
+        const elapsed = this._lastFrameAt === undefined ? 0 : start - this._lastFrameAt;
+        this._lastFrameAt = start;
+        if (!simulation || typeof simulation.tick !== 'function' || typeof simulation.alphaMin !== 'function') return;
+        // A drag holds the layout warm on purpose (alphaTarget): leave its pace alone.
+        if (typeof simulation.alphaTarget === 'function' && simulation.alphaTarget() > 0) return;
+        const steps = GraphVisualization.extraSteps(elapsed);
+        const deadline = start + GraphVisualization.STEP_BUDGET_MS;
+        for (let i = 0; i < steps && simulation.alpha() >= simulation.alphaMin() && now() < deadline; i++) {
             simulation.tick();
         }
     }

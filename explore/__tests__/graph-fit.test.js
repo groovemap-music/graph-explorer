@@ -130,6 +130,47 @@ describe('graph fit', () => {
         expect(simulation.tick.mock.calls.length).toBeLessThanOrEqual(GraphVisualization.PREWARM_MAX_TICKS); // eslint-disable-line no-undef
     });
 
+    it('owes no extra step on a normal frame, several on a slow one, a capped number, none after a pause', () => {
+        const extra = (ms) => GraphVisualization.extraSteps(ms); // eslint-disable-line no-undef
+        expect(extra(16.7)).toBe(0);
+        expect(extra(8)).toBe(0);
+        expect(extra(0)).toBe(0);
+        expect(extra(50)).toBe(2);
+        expect(extra(100)).toBe(5);
+        expect(extra(400)).toBe(GraphVisualization.STEP_MAX_PER_FRAME); // eslint-disable-line no-undef
+        expect(extra(5000)).toBe(0);
+    });
+
+    it('runs the steps a slow frame missed, but not while dragging, at rest, or on the first frame', () => {
+        let t = 1000;
+        const spy = vi.spyOn(performance, 'now').mockImplementation(() => t);
+        const make = (over = {}) => ({ alpha: () => 0.5, alphaMin: () => 0.001, alphaTarget: () => 0, tick: vi.fn(), ...over });
+        const sim = make();
+        graph._lastFrameAt = undefined;
+        graph._advance(sim);
+        expect(sim.tick).not.toHaveBeenCalled();
+        t += 16.7;
+        graph._advance(sim);
+        expect(sim.tick).not.toHaveBeenCalled();
+        t += 100;
+        graph._advance(sim);
+        expect(sim.tick).toHaveBeenCalledTimes(5);
+
+        const dragged = make({ alphaTarget: () => 0.3 });
+        t += 100;
+        graph._advance(dragged);
+        expect(dragged.tick).not.toHaveBeenCalled();
+        const rest = make({ alpha: () => 0.0005 });
+        t += 100;
+        graph._advance(rest);
+        expect(rest.tick).not.toHaveBeenCalled();
+        const resumed = make();
+        t += 60000;
+        graph._advance(resumed);
+        expect(resumed.tick).not.toHaveBeenCalled();
+        spy.mockRestore();
+    });
+
     it('keeps the zoom controls clear, by a band along the edge they sit against', () => {
         const controls = document.createElement('div');
         controls.id = 'graphControls';
