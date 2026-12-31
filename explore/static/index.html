@@ -312,19 +312,19 @@ body {
          x-transition:leave="transition ease-in duration-150"
          x-transition:leave-start="opacity-100"
          x-transition:leave-end="opacity-0"
-         class="fixed inset-0 z-50 flex items-center justify-center"
+         class="app-modal fixed inset-0 flex items-center justify-center p-2"
          id="authModal">
         <!-- Backdrop -->
         <div class="absolute inset-0 bg-black/60" @click="$store.modals.authOpen = false"></div>
         <!-- Dialog -->
-        <div class="relative w-full max-w-md rounded-lg border border-border-color bg-card-bg p-0 shadow-xl" @click.stop>
-            <div class="flex items-center justify-between border-b border-border-color px-5 py-4">
+        <div class="app-modal-dialog relative w-full max-w-md rounded-lg border border-border-color bg-card-bg p-0 shadow-xl" @click.stop>
+            <div class="app-modal-head flex items-center justify-between border-b border-border-color px-5 py-4">
                 <h5 class="text-lg font-semibold text-text-high" id="authModalLabel">Account</h5>
                 <button class="text-text-mid hover:text-text-high" @click="$store.modals.authOpen = false" aria-label="Close">
                     <span class="material-symbols-outlined">close</span>
                 </button>
             </div>
-            <div class="px-5 py-4">
+            <div class="app-modal-body px-5 py-4">
                 <!-- Tabs -->
                 <div class="mb-4 flex border-b border-border-color">
                     <button class="px-4 py-2 text-sm font-medium transition-colors"
@@ -453,13 +453,13 @@ body {
          x-transition:leave="transition ease-in duration-150"
          x-transition:leave-start="opacity-100"
          x-transition:leave-end="opacity-0"
-         class="fixed inset-0 z-50 flex items-center justify-center"
+         class="app-modal fixed inset-0 flex items-center justify-center p-2"
          id="discogsModal">
         <!-- Backdrop -->
         <div class="absolute inset-0 bg-black/60" @click="$store.modals.discogsOpen = false"></div>
         <!-- Dialog -->
-        <div class="relative w-full max-w-md rounded-lg border border-border-color bg-card-bg p-0 shadow-xl" @click.stop>
-            <div class="flex items-center justify-between border-b border-border-color px-5 py-4">
+        <div class="app-modal-dialog relative w-full max-w-md rounded-lg border border-border-color bg-card-bg p-0 shadow-xl" @click.stop>
+            <div class="app-modal-head flex items-center justify-between border-b border-border-color px-5 py-4">
                 <h5 class="text-lg font-semibold text-text-high" id="discogsModalLabel">
                     <span class="material-symbols-outlined mr-2 text-accent-yellow" style="font-size:20px;vertical-align:middle">album</span>Connect Discogs
                 </h5>
@@ -467,7 +467,7 @@ body {
                     <span class="material-symbols-outlined">close</span>
                 </button>
             </div>
-            <div class="px-5 py-4">
+            <div class="app-modal-body px-5 py-4">
                 <p class="mb-3 text-sm text-text-mid">
                     A Discogs authorization page has opened in a new tab. Log in, approve access,
                     then copy the verification code shown and paste it below.
@@ -749,12 +749,20 @@ body {
                     <svg id="graphSvg"></svg>
                     <!-- Hidden until a graph is drawn (graph.js _setEmpty): a key to an empty canvas
                          says nothing. -->
+                    <!-- On a narrow or short graph the key would cover nodes, so it folds into a button
+                         that opens it (styles.css, .graph-legend-toggle; graph.js _initLegend). -->
                     <div class="graph-legend hidden" id="graphLegend">
-                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-artist)"></span>Artist</div>
-                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-release)"></span>Release</div>
-                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-label)"></span>Label</div>
-                        <div class="legend-item"><span class="legend-dot" style="background:var(--node-genre)"></span>Genre/Style</div>
-                        <div class="legend-item"><span class="legend-dot legend-rect" style="background:var(--node-category)"></span>Category</div>
+                        <button type="button" class="graph-legend-toggle" id="graphLegendToggle"
+                                aria-expanded="false" aria-controls="graphLegendItems">
+                            <span class="material-symbols-outlined" aria-hidden="true">category</span>Legend
+                        </button>
+                        <div class="graph-legend-items" id="graphLegendItems">
+                            <div class="legend-item"><span class="legend-dot" style="background:var(--node-artist)"></span>Artist</div>
+                            <div class="legend-item"><span class="legend-dot" style="background:var(--node-release)"></span>Release</div>
+                            <div class="legend-item"><span class="legend-dot" style="background:var(--node-label)"></span>Label</div>
+                            <div class="legend-item"><span class="legend-dot" style="background:var(--node-genre)"></span>Genre/Style</div>
+                            <div class="legend-item"><span class="legend-dot legend-rect" style="background:var(--node-category)"></span>Category</div>
+                        </div>
                     </div>
                     <div class="graph-controls" id="graphControls">
                         <button class="graph-control-btn" id="zoomInBtn" title="Zoom in">
@@ -1533,11 +1541,15 @@ body {
     </div><!-- /.main-content -->
 
     <footer class="legal-footer" aria-label="Source and legal information">
-        <span>GrooveMap Graph Explorer</span>
-        <a id="sourceCodeLink" href="https://github.com/groovemap-music/graph-explorer">Source code</a>
-        <a href="https://github.com/groovemap-music/graph-explorer/blob/main/LICENSE">AGPL-3.0-only</a>
-        <a href="vendor/THIRD_PARTY_NOTICES.md">Third-party notices</a>
-        <a href="https://github.com/groovemap-music/design/blob/main/TRADEMARKS.md">Trademark use</a>
+        <!-- One line that scrolls sideways on a phone or a short screen (styles.css); it ends where
+             the docked Ask pill begins, so no link scrolls under the pill. -->
+        <div class="legal-footer-links">
+            <span class="legal-footer-name">GrooveMap Graph Explorer</span>
+            <a id="sourceCodeLink" href="https://github.com/groovemap-music/graph-explorer">Source code</a>
+            <a href="https://github.com/groovemap-music/graph-explorer/blob/main/LICENSE">AGPL-3.0-only</a>
+            <a href="vendor/THIRD_PARTY_NOTICES.md">Third-party notices</a>
+            <a href="https://github.com/groovemap-music/design/blob/main/TRADEMARKS.md">Trademark use</a>
+        </div>
     </footer>
 
     <script src="vendor/qrcode.min.js"></script>

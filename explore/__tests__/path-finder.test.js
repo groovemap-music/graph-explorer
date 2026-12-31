@@ -93,7 +93,7 @@ describe('initPathFinder', () => {
             join: vi.fn().mockReturnThis(), transition: vi.fn().mockReturnThis(),
             duration: vi.fn().mockReturnThis(),
         };
-        const zoom = { scaleExtent: vi.fn().mockReturnThis(), on: vi.fn().mockReturnThis(), transform: vi.fn(), scaleBy: vi.fn() };
+        const zoom = { scaleExtent: vi.fn().mockReturnThis(), extent: vi.fn().mockReturnThis(), on: vi.fn().mockReturnThis(), transform: vi.fn(), scaleBy: vi.fn() };
         const sim = { force: vi.fn().mockReturnThis(), on: vi.fn().mockReturnThis(), stop: vi.fn(), alpha: vi.fn().mockReturnThis(), alphaTarget: vi.fn().mockReturnThis(), restart: vi.fn() };
         globalThis.d3 = {
             select: vi.fn().mockReturnValue(sel), zoom: vi.fn().mockReturnValue(zoom), zoomIdentity: {},

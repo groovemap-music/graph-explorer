@@ -219,12 +219,25 @@ export class NlqPill {
         sparkle.textContent = '✨';
         const label = document.createElement('span');
         label.textContent = ' Ask the graph ';
-        const kbd = document.createElement('kbd');
-        kbd.textContent = '⌘K';
         pill.appendChild(sparkle);
         pill.appendChild(label);
-        pill.appendChild(kbd);
+        // The shortcut means nothing on a touch screen, which has no keyboard to press it on.
+        if (!NlqPill._isTouchOnly()) {
+            const kbd = document.createElement('kbd');
+            kbd.textContent = '⌘K';
+            pill.appendChild(kbd);
+        }
         this.root.appendChild(pill);
+    }
+
+    /**
+     * True on a device whose main input is a finger: it cannot hover and points coarsely (the same
+     * test the graph hint's wording uses, app.js _graphHintText).
+     * @returns {boolean}
+     */
+    static _isTouchOnly() {
+        if (typeof window.matchMedia !== 'function') return false;
+        return window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(hover: none)').matches;
     }
 
     _buildReceipt() {

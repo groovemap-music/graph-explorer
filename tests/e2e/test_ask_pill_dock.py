@@ -14,7 +14,7 @@ from playwright.sync_api import Page, expect
 from tests.e2e.test_explore_layout import _box, _open
 
 
-_SIZES = [(320, 568), (390, 844), (844, 390), (1280, 720), (1440, 900)]
+_SIZES = [(320, 568), (390, 844), (844, 390), (667, 375), (1280, 720), (1440, 900)]
 _PILL = '[data-testid="nlq-pill-collapsed"]'
 
 
@@ -34,12 +34,22 @@ def test_the_ask_pill_leaves_the_footer_links_uncovered(page: Page, explore_url:
         # Docked in the footer row: inside the footer's band, at its right end.
         assert pill["y"] >= footer["y"] - 1 and pill["bottom"] <= footer["bottom"] + 1, (size, pill, footer)
         assert pill["right"] <= width, (size, pill)
-        for index in range(page.locator(".legal-footer > *").count()):
-            child = page.locator(".legal-footer > *").nth(index)
+        # Each link, as far as it shows: on a phone or a short screen the links are one line that
+        # scrolls sideways (.legal-footer-links), and what has scrolled out of it is not drawn.
+        line = _box(page, ".legal-footer-links") if width < 640 or height <= 500 else footer
+        for index in range(page.locator(".legal-footer-links > *").count()):
+            child = page.locator(".legal-footer-links > *").nth(index)
             box = child.evaluate(
                 "el => { const r = el.getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom}; }"
             )
-            assert not _overlap(pill, box), (size, index, pill, box)
+            shown = {
+                "x": max(box["x"], line["x"]),
+                "y": max(box["y"], line["y"]),
+                "right": min(box["right"], line["right"]),
+                "bottom": min(box["bottom"], line["bottom"]),
+            }
+            if shown["right"] > shown["x"] and shown["bottom"] > shown["y"]:
+                assert not _overlap(pill, shown), (size, index, pill, box)
         # A click on each link's centre lands on the link, not on the pill.
         for name in ("Source code", "AGPL-3.0-only"):
             link = page.get_by_role("link", name=name)

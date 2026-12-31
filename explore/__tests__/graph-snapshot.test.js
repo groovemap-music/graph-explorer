@@ -23,6 +23,7 @@ function createD3Stub() {
 
     const zoomMock = {
         scaleExtent: vi.fn().mockReturnThis(),
+        extent: vi.fn().mockReturnThis(),
         on: vi.fn().mockReturnThis(),
         transform: vi.fn(),
         scaleBy: vi.fn(),

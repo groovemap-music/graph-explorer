@@ -53,6 +53,39 @@ describe('GraphLayout', () => {
             expect(100 * t.k + t.y).toBeCloseTo(720);
         });
 
+        // A fixed 60 px margin took 120 of a landscape phone's 167 px and drew the graph at 0.2.
+        it('leaves a margin in step with the container', () => {
+            expect(L.fitPadding(844, 167)).toBe(13);
+            expect(L.fitPadding(1440, 900)).toBe(60);
+            expect(L.fitPadding(100, 100)).toBe(12);
+        });
+
+        it('fits a graph to a short container at a readable scale', () => {
+            const t = L.fitTransform({ minX: 0, minY: 0, maxX: 200, maxY: 220 }, 844, 167);
+            expect(t.k).toBeGreaterThan(0.6);
+            expect(110 * t.k + t.y).toBeCloseTo(83.5);
+        });
+
+        it('takes a margin per axis', () => {
+            const bounds = { minX: 0, minY: 0, maxX: 200, maxY: 200 };
+            const t = L.fitTransform(bounds, 320, 400, { x: 64, y: 12 });
+            expect(t.k).toBeCloseTo(192 / 200);
+            expect(100 * t.k + t.x).toBeCloseTo(160);
+        });
+
+        it('takes a margin per side and centres the graph in the room they leave', () => {
+            const bounds = { minX: 0, minY: 0, maxX: 200, maxY: 200 };
+            const t = L.fitTransform(bounds, 400, 300, { top: 20, right: 20, bottom: 80, left: 20 });
+            expect(t.k).toBeCloseTo(1);
+            expect(100 * t.k + t.x).toBeCloseTo(200);
+            expect(100 * t.k + t.y).toBeCloseTo(120);
+        });
+
+        it('never fits to a negative room', () => {
+            const t = L.fitTransform({ minX: 0, minY: 0, maxX: 10, maxY: 10 }, 20, 20, 30);
+            expect(t.k).toBeGreaterThan(0);
+        });
+
         it('shrinks a graph that is wider than the container', () => {
             const t = L.fitTransform({ minX: 0, minY: 0, maxX: 2000, maxY: 400 }, 768, 1024);
             expect(t.k).toBeLessThan(0.4);
@@ -118,6 +151,25 @@ describe('GraphLayout', () => {
             const force = L.labelCollisionForce();
             force.initialize([a, b]);
             expect(() => force(1)).not.toThrow();
+        });
+    });
+    describe('overlayMargin', () => {
+        const outer = { left: 0, top: 0, right: 800, bottom: 600 };
+
+        it('keeps a column on the right clear by a band down that side', () => {
+            expect(L.overlayMargin({ left: 744, right: 780, top: 20, bottom: 220 }, outer)).toEqual({ side: 'right', size: 60 });
+        });
+
+        it('keeps a small box in a corner clear by the band that costs least room', () => {
+            // 92 x 34 at the bottom left of a 320 x 380 graph: a 58 px strip along the bottom, not
+            // a 116 px one down the left.
+            const graph = { left: 0, top: 0, right: 320, bottom: 380 };
+            expect(L.overlayMargin({ left: 20, right: 112, top: 326, bottom: 360 }, graph)).toEqual({ side: 'bottom', size: 58 });
+        });
+
+        it('ignores an overlay that is hidden or outside the container', () => {
+            expect(L.overlayMargin({ left: 0, right: 0, top: 0, bottom: 0 }, outer)).toBeNull();
+            expect(L.overlayMargin({ left: 900, right: 950, top: 20, bottom: 60 }, outer)).toBeNull();
         });
     });
 });
