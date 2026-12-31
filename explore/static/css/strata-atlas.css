@@ -477,3 +477,111 @@
         white-space: nowrap;
     }
 }
+
+/* A short landscape screen (a phone on its side). Stacked, the Atlas/Tree toggle, the atlas's title,
+   summary and wrapping toolbar filled a 390 px screen and the 3D atlas began below the fold. In the
+   Genres pane the atlas then drops its card and lays out as one grid: the toggle and the toolbar
+   (one row that scrolls sideways) share the first row; under them the stage takes the height left,
+   beside a narrow column with the title and summary over the details panel. The Insights and
+   Will it fit? atlases are left as they are. */
+@media (max-height: 500px) and (orientation: landscape) {
+    #genresPane .genre-tree-pane-container {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) minmax(0, 16rem);
+        grid-template-rows: auto auto minmax(0, 1fr);
+        padding: 0;
+        overflow: hidden;
+    }
+
+    #genresPane .genre-tree-pane-container::before {
+        content: "";
+        grid-area: 1 / 1 / 2 / -1;
+        background: var(--card-bg);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    #genresPane .genres-view-toggle {
+        grid-area: 1 / 1;
+        align-self: center;
+        margin: 0;
+        padding: 4px 8px 4px 12px;
+    }
+
+    #genresPane #genreAtlasMount:not([hidden]),
+    #genresPane .atlas,
+    #genresPane .atlas-body {
+        display: contents;
+    }
+
+    #genresPane .atlas-toolbar {
+        grid-area: 1 / 2 / 2 / -1;
+        align-self: center;
+        flex-wrap: nowrap;
+        min-width: 0;
+        padding: 4px 12px 4px 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        border-bottom: 0;
+        white-space: nowrap;
+    }
+
+    #genresPane .atlas-toolbar::-webkit-scrollbar {
+        display: none;
+    }
+
+    #genresPane .atlas-toolbar > * {
+        flex: 0 0 auto;
+    }
+
+    #genresPane .atlas-time {
+        flex-wrap: nowrap;
+    }
+
+    #genresPane .atlas-track {
+        flex: 0 0 9rem;
+        min-width: 0;
+    }
+
+    #genresPane .atlas-plane-dock {
+        flex-wrap: nowrap;
+    }
+
+    #genresPane .atlas-stage-wrap {
+        grid-area: 2 / 1 / 4 / 3;
+        height: auto;
+        background: var(--card-bg);
+    }
+
+    #genresPane .atlas-head {
+        grid-area: 2 / 3;
+        display: block;
+        padding: 8px 12px 0;
+        border-left: 1px solid var(--border-color);
+        background: var(--card-bg);
+    }
+
+    #genresPane .atlas-title {
+        font-size: 0.95rem;
+    }
+
+    #genresPane .atlas-summary {
+        font-size: 0.75rem;
+    }
+
+    #genresPane .atlas-panel {
+        grid-area: 3 / 3;
+        width: auto;
+        max-height: none;
+        min-height: 0;
+        border-top: 0;
+        border-left: 1px solid var(--border-color);
+        background: var(--card-bg);
+    }
+
+    #genresPane #genreTreeContainer:not([hidden]) {
+        grid-area: 2 / 1 / 4 / -1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px 16px;
+    }
+}

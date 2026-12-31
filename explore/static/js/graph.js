@@ -1,4 +1,13 @@
 class GraphVisualization {
+    // Before the first frame the layout runs until it is this calm (d3 starts at 1 and stops at
+    // 0.001), for at most this many ticks and this long. 0.1 is about a hundred ticks with d3's
+    // default decay.
+    static PREWARM_ALPHA = 0.1;
+    static PREWARM_MAX_TICKS = 300;
+    static PREWARM_BUDGET_MS = 120;
+    // A node's label is centred this far below the node's edge (dominant-baseline: central).
+    static LABEL_OFFSET = 14;
+
     constructor(containerId) {
         this.container = document.getElementById(containerId);
         this.svg = d3.select('#graphSvg');
@@ -38,6 +47,7 @@ class GraphVisualization {
 
         this._initSvg();
         this._initControls();
+        this._initLegend();
     }
 
     _initSvg() {
@@ -51,10 +61,16 @@ class GraphVisualization {
             .attr('aria-label', 'Relationship graph. Tab to a node, arrow keys move between nodes, Enter opens details, Shift+Enter explores.');
 
         // Zoom behavior
+        // The zoom's extent is the container, as everywhere else here (fitToView, _onResize), rather
+        // than d3's default, which reads the svg's own width and height attributes.
         this.zoom = d3.zoom()
             .scaleExtent([0.1, 4])
+            .extent(() => [[0, 0], [this.container.clientWidth || 1, this.container.clientHeight || 1]])
             .on('zoom', (event) => {
                 this.g.attr('transform', event.transform);
+                // A wheel, pinch or drag (not a fit) means the visitor chose this view: the fit that
+                // follows the layout settling must not take it away from them.
+                if (event.sourceEvent) this._viewMovedByUser = true;
             });
 
         this.svg.call(this.zoom);
@@ -111,14 +127,54 @@ class GraphVisualization {
     }
 
     zoomReset() {
+        this._viewMovedByUser = false;
         this.fitToView();
     }
 
-    fitToView() {
-        if (!this.nodes || this.nodes.length === 0) return;
+    /**
+     * On a narrow or short graph the legend is a button (styles.css); it opens and closes the key.
+     * Wider, the button is not shown and the key is always open.
+     */
+    _initLegend() {
+        const toggle = document.getElementById('graphLegendToggle');
+        if (!toggle || !this._legend) return;
+        toggle.addEventListener('click', () => {
+            const open = !this._legend.classList.contains('graph-legend--open');
+            this._legend.classList.toggle('graph-legend--open', open);
+            toggle.setAttribute('aria-expanded', String(open));
+        }, { signal: this._events.signal });
+    }
+
+    /**
+     * The room to leave around the graph when fitting it: a fixed 60 px left a 167 px tall graph
+     * 47 px to draw in. The zoom controls and the legend are drawn over the graph, so each is kept
+     * clear too, by a band along the edge it sits against (GraphLayout.overlayMargin): at 320 px
+     * the folded legend sat on a node otherwise.
+     * @returns {{top:number, right:number, bottom:number, left:number}}
+     */
+    _fitPadding(width, height) {
+        const base = GraphLayout.fitPadding(width, height);
+        const pad = { top: base, right: base, bottom: base, left: base };
+        if (typeof this.container.getBoundingClientRect !== 'function') return pad;
+        const outer = this.container.getBoundingClientRect();
+        for (const overlay of [document.getElementById('graphControls'), this._legend]) {
+            if (!overlay || typeof overlay.getBoundingClientRect !== 'function') continue;
+            const margin = GraphLayout.overlayMargin(overlay.getBoundingClientRect(), outer);
+            if (margin) pad[margin.side] = Math.max(pad[margin.side], margin.size);
+        }
+        return pad;
+    }
+
+    /**
+     * Zoom and pan so the whole graph, labels included, fills the container.
+     * @param {{animate?: boolean}} [options] - animate: ease into the fit (default) or jump to it
+     * @returns {boolean} whether a fit was applied
+     */
+    fitToView({ animate = true } = {}) {
+        if (!this.nodes || this.nodes.length === 0) return false;
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
-        if (width === 0 || height === 0) return;
+        if (width === 0 || height === 0) return false;
 
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         this.nodes.forEach(n => {
@@ -133,11 +189,26 @@ class GraphVisualization {
             maxY = Math.max(maxY, y + box.dy + box.h);
         });
 
-        if (!isFinite(minX)) return;
+        if (!isFinite(minX)) return false;
 
-        const fit = GraphLayout.fitTransform({ minX, minY, maxX, maxY }, width, height);
+        const fit = GraphLayout.fitTransform({ minX, minY, maxX, maxY }, width, height, this._fitPadding(width, height));
         const transform = d3.zoomIdentity.translate(fit.x, fit.y).scale(fit.k);
-        this.svg.transition().duration(500).call(this.zoom.transform, transform);
+        if (animate) {
+            this.svg.transition().duration(500).call(this.zoom.transform, transform);
+        } else {
+            this.svg.call(this.zoom.transform, transform);
+        }
+        return true;
+    }
+
+    /**
+     * Mark the graph's layout as moving or at rest, for anything that has to wait until the drawing
+     * is where it will stay (the browser tests do): `running` from a draw until the layout has
+     * settled and been fitted, then `settled`.
+     * @param {'running'|'settled'} state
+     */
+    _setLayoutState(state) {
+        if (this.container?.dataset) this.container.dataset.graphLayout = state;
     }
 
     toggleFullscreen() {
@@ -171,6 +242,7 @@ class GraphVisualization {
         });
         if (this.simulation) {
             this.simulation.force('center', d3.forceCenter(width / 2, height / 2));
+            this._setLayoutState('running');
             this.simulation.alpha(0.3).restart();
         }
     }
@@ -513,6 +585,10 @@ class GraphVisualization {
             .force('center', d3.forceCenter(width / 2, height / 2))
             .force('collision', d3.forceCollide().radius(d => this._getNodeRadius(d) + 5))
             .force('labels', GraphLayout.labelCollisionForce());
+        // Hold the layout until the labels are measured below: the label force needs their boxes.
+        this.simulation.stop();
+        this._setLayoutState('running');
+        this._viewMovedByUser = false;
 
         // Links
         const link = this.g.append('g')
@@ -625,7 +701,7 @@ class GraphVisualization {
         // Labels
         node.append('text')
             .attr('class', 'node-label')
-            .attr('dy', d => (d.isCategory || d.isLoadMore) ? 0 : this._getNodeRadius(d) + 14)
+            .attr('dy', d => (d.isCategory || d.isLoadMore) ? 0 : this._getNodeRadius(d) + GraphVisualization.LABEL_OFFSET)
             .text(d => {
                 const name = GraphLabels.nodeName(d);
                 if (d.isLoadMore) return name.length > 18 ? name.substring(0, 16) + '…' : name;
@@ -652,7 +728,10 @@ class GraphVisualization {
                 el.select('rect').attr('x', -w / 2).attr('width', w);
                 d.labelBox = { dx: -w / 2, dy: -h / 2, w, h };
             } else {
-                d.labelBox = { dx: -tw / 2, dy: self._getNodeRadius(d) + 4, w: tw, h: fontPx + 4 };
+                // Centred on the text as drawn (dy above): a box starting at the node's edge + 4 sat
+                // up to 3 px above it, so the force let the text's lower part touch the next node.
+                const h = fontPx + 4;
+                d.labelBox = { dx: -tw / 2, dy: self._getNodeRadius(d) + GraphVisualization.LABEL_OFFSET - h / 2, w: tw, h };
             }
             const r = self._getNodeRadius(d);
             d.bodyBox = (d.isCategory || d.isLoadMore)
@@ -661,7 +740,7 @@ class GraphVisualization {
         });
 
         // Simulation tick
-        this.simulation.on('tick', () => {
+        const place = () => {
             link
                 .attr('x1', d => d.source.x)
                 .attr('y1', d => d.source.y)
@@ -669,12 +748,45 @@ class GraphVisualization {
                 .attr('y2', d => d.target.y);
 
             node.attr('transform', d => `translate(${d.x},${d.y})`);
-        });
+        };
+        this.simulation.on('tick', place);
 
-        // Auto-fit graph to view once simulation settles
+        // Run most of the layout before the first frame and fit what it gives, so the graph opens
+        // spread out and sized to its box. It used to open as a small cluster at 1:1, with labels on
+        // top of each other, and was only fitted once the animation had run to rest seconds later.
+        this._prewarm(this.simulation);
+        place();
+        this.fitToView({ animate: false });
+
+        // Auto-fit graph to view once simulation settles, unless the visitor has moved the view since.
+        const simulation = this.simulation;
         this.simulation.on('end', () => {
-            this.fitToView();
+            if (simulation !== this.simulation) return;
+            if (this._viewMovedByUser || !this.fitToView()) {
+                this._setLayoutState('settled');
+                return;
+            }
+            // The fit eases in over 500 ms; the layout is at rest once that is done.
+            setTimeout(() => {
+                if (simulation === this.simulation) this._setLayoutState('settled');
+            }, 550);
         });
+        this.simulation.restart();
+    }
+
+    /**
+     * Tick a stopped simulation until it has mostly settled (alpha under 0.1, about a hundred ticks)
+     * or a frame budget is spent, whichever comes first, so a big graph never holds the page up.
+     * @param {object} simulation - a stopped d3 force simulation
+     */
+    _prewarm(simulation) {
+        if (typeof simulation.tick !== 'function') return;
+        const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        const { PREWARM_ALPHA, PREWARM_MAX_TICKS, PREWARM_BUDGET_MS } = GraphVisualization;
+        const deadline = now() + PREWARM_BUDGET_MS;
+        for (let i = 0; i < PREWARM_MAX_TICKS && simulation.alpha() > PREWARM_ALPHA && now() < deadline; i++) {
+            simulation.tick();
+        }
     }
 
     _dragStarted(event, d) {

@@ -1,6 +1,7 @@
 /**
  * Pure layout helpers for the graph view: how wide a label's box is, where a label sits, how far
- * to zoom in, and a force that keeps labels from overlapping.
+ * to zoom in, how much room to leave around a fitted graph and the overlays drawn on it, and a
+ * force that keeps labels from overlapping.
  *
  * They take numbers and plain node objects (no DOM, no d3), so the sizing rules can be tested on
  * their own. graph.js passes in the width the browser measured for each label.
@@ -14,6 +15,10 @@
     const BOX_PADDING = 14;
     const MIN_BOX_WIDTH = 44;
     const MIN_ZOOM_CAP = 1.5;
+    const FIT_PADDING_SHARE = 0.08;
+    const MIN_FIT_PADDING = 12;
+    const MAX_FIT_PADDING = 60;
+    const OVERLAY_GAP = 4;
 
     /**
      * Width of a label's text in px: the measured width when there is one, else an estimate.
@@ -51,24 +56,84 @@
     }
 
     /**
-     * Zoom and pan that fit the graph's bounds (labels included) into the container.
+     * The margin to keep around a fitted graph: 8% of the container's shorter side, between 12 and
+     * 60 px. A fixed 60 px took 120 px of a landscape phone's 167 px tall graph.
+     * @param {number} containerWidth
+     * @param {number} containerHeight
+     * @returns {number}
+     */
+    function fitPadding(containerWidth, containerHeight) {
+        const side = Math.min(containerWidth, containerHeight) * FIT_PADDING_SHARE;
+        return Math.round(Math.min(MAX_FIT_PADDING, Math.max(MIN_FIT_PADDING, side)));
+    }
+
+    /**
+     * The margin that keeps an overlay drawn on the graph (the zoom controls, the legend) clear of
+     * the fitted drawing: a band along the edge of the container the overlay sits against, the
+     * side or the end, whichever band takes less of the container's area.
+     * @param {{left:number,top:number,right:number,bottom:number}} box - the overlay's rect
+     * @param {{left:number,top:number,right:number,bottom:number}} outer - the container's rect
+     * @param {number} [gap=4] - the space to keep between the overlay and the drawing
+     * @returns {{side:'top'|'right'|'bottom'|'left', size:number}|null} null for an overlay that
+     *   is not shown (no size) or lies outside the container
+     */
+    function overlayMargin(box, outer, gap = OVERLAY_GAP) {
+        if (!(box.right > box.left && box.bottom > box.top)) return null;
+        if (box.right <= outer.left || box.left >= outer.right || box.bottom <= outer.top || box.top >= outer.bottom) {
+            return null;
+        }
+        const width = outer.right - outer.left;
+        const height = outer.bottom - outer.top;
+        const left = box.right - outer.left + gap;
+        const right = outer.right - box.left + gap;
+        const top = box.bottom - outer.top + gap;
+        const bottom = outer.bottom - box.top + gap;
+        const across = left <= right ? { side: 'left', size: left } : { side: 'right', size: right };
+        const along = top <= bottom ? { side: 'top', size: top } : { side: 'bottom', size: bottom };
+        return across.size * height <= along.size * width ? across : along;
+    }
+
+    /**
+     * A margin for each side, from one number for all four, one per axis ({x, y}), or one per side.
+     * @param {number|{x:number,y:number}|{top:number,right:number,bottom:number,left:number}} padding
+     * @returns {{top:number,right:number,bottom:number,left:number}}
+     */
+    function paddingSides(padding) {
+        if (typeof padding === 'number') return { top: padding, right: padding, bottom: padding, left: padding };
+        if ('x' in padding || 'y' in padding) {
+            return { top: padding.y, right: padding.x, bottom: padding.y, left: padding.x };
+        }
+        return { top: padding.top, right: padding.right, bottom: padding.bottom, left: padding.left };
+    }
+
+    /**
+     * Zoom and pan that fit the graph's bounds (labels included) into the container, centred in
+     * the room the margins leave.
      * @param {{minX:number,minY:number,maxX:number,maxY:number}} bounds
      * @param {number} containerWidth
      * @param {number} containerHeight
-     * @param {number} [padding=60]
+     * @param {number|{x:number,y:number}|{top:number,right:number,bottom:number,left:number}} [padding]
+     *   - the margin on every side, one per axis, or one per side (default: fitPadding for the
+     *   container)
      * @returns {{k:number,x:number,y:number}}
      */
-    function fitTransform(bounds, containerWidth, containerHeight, padding = 60) {
+    function fitTransform(bounds, containerWidth, containerHeight, padding = fitPadding(containerWidth, containerHeight)) {
+        const pad = paddingSides(padding);
+        const roomWidth = Math.max(1, containerWidth - pad.left - pad.right);
+        const roomHeight = Math.max(1, containerHeight - pad.top - pad.bottom);
         const graphWidth = bounds.maxX - bounds.minX || 1;
         const graphHeight = bounds.maxY - bounds.minY || 1;
         const k = Math.min(
-            (containerWidth - padding * 2) / graphWidth,
-            (containerHeight - padding * 2) / graphHeight,
+            roomWidth / graphWidth,
+            roomHeight / graphHeight,
             maxFitScale(containerWidth, containerHeight),
         );
         const centerX = (bounds.minX + bounds.maxX) / 2;
         const centerY = (bounds.minY + bounds.maxY) / 2;
-        return { k, x: containerWidth / 2 - centerX * k, y: containerHeight / 2 - centerY * k };
+        // With no room left on an axis, centre on the container rather than past its edge.
+        const roomX = containerWidth - pad.left - pad.right > 0 ? pad.left + roomWidth / 2 : containerWidth / 2;
+        const roomY = containerHeight - pad.top - pad.bottom > 0 ? pad.top + roomHeight / 2 : containerHeight / 2;
+        return { k, x: roomX - centerX * k, y: roomY - centerY * k };
     }
 
     /**
@@ -124,5 +189,5 @@
         return force;
     }
 
-    window.GraphLayout = { textWidth, boxWidth, maxFitScale, fitTransform, labelCollisionForce };
+    window.GraphLayout = { textWidth, boxWidth, maxFitScale, fitPadding, overlayMargin, fitTransform, labelCollisionForce };
 })();

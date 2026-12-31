@@ -25,6 +25,44 @@ describe('NlqPill', () => {
         expect(kbd).not.toBeNull();
         expect(kbd.textContent).toMatch(/⌘K|Ctrl\+K/);
     });
+
+    // A phone or tablet has no keyboard to press the shortcut on (re-judge F20).
+    describe('on a touch screen', () => {
+        let realMatchMedia;
+        beforeEach(() => {
+            realMatchMedia = window.matchMedia;
+        });
+        afterEach(() => {
+            window.matchMedia = realMatchMedia;
+        });
+
+        const answer = (touch) => {
+            window.matchMedia = vi.fn((query) => ({ matches: touch && /pointer: coarse|hover: none/.test(query), media: query }));
+        };
+
+        it('leaves the keyboard hint out', () => {
+            answer(true);
+            const pill = new NlqPill({ mountId: 'nlqPillMount' });
+            pill.mount();
+            const el = document.querySelector('[data-testid="nlq-pill-collapsed"]');
+            expect(el.textContent).toContain('Ask the graph');
+            expect(el.querySelector('kbd')).toBeNull();
+        });
+
+        it('keeps it for a mouse, even on a screen that also takes touch', () => {
+            window.matchMedia = vi.fn((query) => ({ matches: /pointer: coarse/.test(query), media: query }));
+            const pill = new NlqPill({ mountId: 'nlqPillMount' });
+            pill.mount();
+            expect(document.querySelector('[data-testid="nlq-pill-collapsed"] kbd')).not.toBeNull();
+        });
+
+        it('keeps it where the browser cannot say', () => {
+            window.matchMedia = undefined;
+            const pill = new NlqPill({ mountId: 'nlqPillMount' });
+            pill.mount();
+            expect(document.querySelector('[data-testid="nlq-pill-collapsed"] kbd')).not.toBeNull();
+        });
+    });
 });
 
 describe('NlqPill interactions', () => {

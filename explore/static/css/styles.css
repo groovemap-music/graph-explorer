@@ -611,11 +611,50 @@
     font-size: 0.75rem;
 }
 
-/* On a phone the links take the whole row, so the pill gets a row of its own under them. */
+/* On a phone the links take the whole row, so the pill gets a row of its own under them. The links
+   stay on one line that scrolls sideways: wrapped, they took three lines (127 px) of a 320x568
+   screen. Under 400 px the product name, which the header already shows, makes way for them. */
 @media (max-width: 639px) {
     .legal-footer {
         --nlq-dock-width: 0rem;
         padding-bottom: 3.1rem;
+    }
+}
+
+/* Wide, the links are the footer's own row and wrap in it. */
+.legal-footer-links {
+    display: contents;
+}
+
+/* The single scrolling line, on a phone and on a short landscape screen (below). */
+@media (max-width: 639px), (max-height: 500px) and (orientation: landscape) {
+    .legal-footer {
+        flex-wrap: nowrap;
+    }
+
+    .legal-footer-links {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        gap: 0.5rem 1rem;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+        white-space: nowrap;
+    }
+
+    .legal-footer-links::-webkit-scrollbar {
+        display: none;
+    }
+
+    .legal-footer-links > * {
+        flex-shrink: 0;
+    }
+}
+
+@media (max-width: 399.98px) {
+    .legal-footer-name {
+        display: none;
     }
 }
 
@@ -948,6 +987,48 @@ select option {
     }
 }
 
+/* The button that opens the key where it is folded (below). Wider screens never show it. */
+.graph-legend-toggle {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 0;
+    background: none;
+    color: var(--text-high);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.graph-legend-toggle .material-symbols-outlined {
+    font-size: 18px;
+    color: var(--text-mid);
+}
+
+/* At 320 px the open key was 245 px of a 320 px graph and sat on its nodes, and a landscape phone's
+   graph is too short to spare it. There the key is a small button in the corner that opens it. */
+@media (max-width: 399.98px), (max-height: 500px) and (orientation: landscape) {
+    .graph-legend {
+        display: flex;
+        flex-direction: column-reverse;
+        padding: 0;
+    }
+
+    .graph-legend-toggle {
+        display: inline-flex;
+    }
+
+    .graph-legend-items {
+        display: none;
+        padding: 8px 12px 4px;
+    }
+
+    .graph-legend--open .graph-legend-items {
+        display: block;
+    }
+}
+
 .legend-dot {
     width: 12px;
     height: 12px;
@@ -991,7 +1072,9 @@ select option {
         bottom: 0;
         z-index: 20;
         width: auto;
-        max-height: 65%;
+        /* Most of a short graph (it was 136 px at 320x568, one row of facts), and never all of it:
+           the top of the graph stays in view above the sheet. */
+        max-height: max(65%, min(100% - 3rem, 18rem));
         border-left: 0;
         border-top: 1px solid var(--border-color);
         border-radius: 12px 12px 0 0;
@@ -1204,9 +1287,10 @@ select option {
     ry: 3;
 }
 
+/* The border color was all but invisible on the light canvas; the dim text color reads on both. */
 .link {
-    stroke: var(--border-color);
-    stroke-opacity: 0.6;
+    stroke: var(--text-dim);
+    stroke-opacity: 0.45;
 }
 
 /* Nodes and links the Ask pill highlighted (highlight_path). CSS outranks the SVG attributes. */
@@ -3906,3 +3990,167 @@ select option {
 
 #collectionBody .release-list-title { white-space: normal; overflow-wrap: anywhere; }
 .collection-copy-open { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; margin-top: 0.5rem; }
+
+/* ============================================================
+   Dialogs (login, Discogs)
+   The header is a layer of its own at z-index 1000 (index.html). The dialogs sat at Tailwind's
+   z-50, under it: on a small or landscape phone the header covered the dialog's title and close
+   button, and stayed bright over the backdrop. The dialog layer is above the header, and a dialog
+   never grows past the screen: its title row stays put and the rest scrolls inside it.
+   ============================================================ */
+.app-modal {
+    z-index: 1100;
+}
+
+.app-modal-dialog {
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+}
+
+.app-modal-dialog > * {
+    flex-shrink: 0;
+}
+
+.app-modal-dialog > .app-modal-body {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* ============================================================
+   Short landscape screens (a phone on its side: 844x390, 667x375, 568x320)
+   Stacked, the header, the tab bar, the view toggle, the hint and the footer took 223 of 390 px and
+   left the graph 167 px; the Strata stage got 114 px and the Genre Atlas started below the fold.
+   Here the chrome folds into as few rows as it can: the brand, tabs, search and utilities share
+   one header row; the view toggle shares its row with the hint or the Strata toolbar; the footer
+   is one line. The panes take the rest (strata.css and strata-atlas.css do the same for their
+   views).
+   ============================================================ */
+@media (max-height: 500px) and (orientation: landscape) {
+    .navbar-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: stretch;
+        column-gap: 0.5rem;
+    }
+
+    .navbar-top {
+        display: contents;
+    }
+
+    .navbar-brand {
+        order: 0;
+        align-self: center;
+        padding-left: 0.75rem;
+    }
+
+    .navbar-title {
+        display: none;
+    }
+
+    .navbar-tabs {
+        order: 1;
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 0;
+        border-top: 0;
+    }
+
+    .navbar-tabs .nav-link {
+        padding: 0.7rem 0.6rem;
+    }
+
+    .navbar-search {
+        order: 2;
+        flex: 0 1 15rem;
+        align-self: center;
+        min-width: 9rem;
+    }
+
+    .navbar-search .btn-outline-secondary,
+    .navbar-search .btn-primary,
+    #searchInput {
+        padding-top: 0.35rem;
+        padding-bottom: 0.35rem;
+    }
+
+    .navbar-utils {
+        order: 3;
+        align-self: center;
+        padding-right: 0.75rem;
+    }
+
+    .navbar-user-email {
+        display: none;
+    }
+
+    /* Signed in, the personal tabs are a thin row of their own under the header row. */
+    .navbar-tabs-secondary {
+        order: 4;
+        flex: 0 0 100%;
+        padding: 0 0.75rem;
+        border-top: 1px solid var(--border-color);
+    }
+
+    .navbar-tabs-secondary .nav-link {
+        padding: 0.3rem 0.6rem;
+    }
+
+    /* Explore: the view toggle, then the hint (graph) or the Strata toolbar (strata, table) beside
+       it, over the timeline and the graph or the strata body. #explorePane::before draws the row's
+       band, so it reads as one bar whichever of the two is beside the toggle, or neither. */
+    #explorePane.active {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr);
+    }
+
+    #explorePane::before {
+        content: "";
+        grid-area: 1 / 1 / 2 / -1;
+        background: var(--card-bg);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    #exploreViewToggle {
+        grid-area: 1 / 1;
+        align-self: center;
+        padding: 4px 8px 4px 12px;
+        background: none;
+        border-bottom: 0;
+    }
+
+    #exploreHint {
+        grid-area: 1 / 2;
+        align-self: center;
+        padding: 2px 12px 2px 4px;
+        background: none;
+        border-bottom: 0;
+        font-size: 0.75rem;
+        line-height: 1.25;
+    }
+
+    #exploreHint .explore-hint-text {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        overflow: hidden;
+    }
+
+    #timelineScrubber {
+        grid-area: 2 / 1 / 3 / -1;
+    }
+
+    #exploreGraphStage {
+        grid-area: 3 / 1 / 4 / -1;
+    }
+
+    /* The footer is one line (above), with the Ask pill docked at its end even under 640 px wide. */
+    .legal-footer {
+        --nlq-dock-width: 12.5rem;
+        padding-bottom: 0.4rem;
+    }
+}

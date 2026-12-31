@@ -636,3 +636,56 @@
         border-top: 1px solid var(--border-color);
     }
 }
+
+/* A short landscape screen (a phone on its side). Stacked, the toolbar's two rows and the panel left
+   the stage 114 px of a 390 px screen. Here the toolbar is one row that scrolls sideways, beside the
+   view toggle (styles.css puts both in the Explore pane's first row), and the panel is a narrow
+   column beside the stage, which takes the rest of the pane's height. */
+@media (max-height: 500px) and (orientation: landscape) {
+    #strataView:not(.hidden) {
+        display: contents;
+    }
+
+    #strataView .strata-toolbar {
+        grid-area: 1 / 2;
+        align-self: center;
+        flex-wrap: nowrap;
+        min-width: 0;
+        padding: 4px 12px 4px 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        background: none;
+        border-bottom: 0;
+        white-space: nowrap;
+    }
+
+    #strataView .strata-toolbar::-webkit-scrollbar {
+        display: none;
+    }
+
+    #strataView .strata-toolbar > * {
+        flex-shrink: 0;
+    }
+
+    #strataView .strata-search input {
+        width: 11rem;
+    }
+
+    #strataView .strata-body {
+        grid-area: 3 / 1 / 4 / -1;
+        flex-direction: row;
+        min-height: 0;
+    }
+
+    #strataView .strata-stage-wrap {
+        flex: 1;
+        height: auto;
+    }
+
+    #strataView .strata-panel {
+        width: min(16rem, 34%);
+        max-height: none;
+        border-top: 0;
+        border-left: 1px solid var(--border-color);
+    }
+}

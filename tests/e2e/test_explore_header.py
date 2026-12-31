@@ -15,6 +15,7 @@ visual viewport, the part of the page that is on screen.
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -135,3 +136,31 @@ def test_a_signed_in_header_fits_with_a_long_email(page: Page, explore_url: str)
         _assert_on_screen(page, "#logoutBtn", size)
         toggle.click()
         expect(page.locator("#logoutBtn")).to_be_hidden()
+
+
+@pytest.mark.e2e
+def test_a_short_landscape_header_is_one_row(page: Page, explore_url: str) -> None:
+    """On a phone on its side the brand, the tabs, the search and the utilities share one row
+    (gm-graph-explorer-e3kd): stacked, they took 97 px of a 390 px screen before the pane began."""
+    for width, height in [(568, 320), (667, 375), (844, 390)]:
+        size = f"{width}x{height}"
+        _open(page, explore_url, width, height)
+        _assert_no_horizontal_overflow(page, size)
+
+        header = _box(page, ".navbar-header")
+        assert header["height"] <= 52, (size, header)
+        row = [_box(page, selector) for selector in ("#app-logo", ".navbar-tabs", ".navbar-search", "#theme-toggle")]
+        for box in row:
+            assert box["y"] >= header["y"] - 1 and box["bottom"] <= header["bottom"] + 1, (size, box, header)
+        # Left to right: the logo, the tabs, the search, the utilities, none over another.
+        for left, right in pairwise(row):
+            assert left["right"] <= right["x"] + 1, (size, left, right)
+
+        for selector in ("#searchTypeBtn", "#searchInput", "#searchBtn", "#theme-toggle", "#navLoginBtn"):
+            _assert_on_screen(page, selector, size)
+        assert _box(page, "#searchInput")["width"] >= 60, (size, _box(page, "#searchInput"))
+        # The tabs scroll sideways inside their part of the row: the last one can be brought into view.
+        last = page.locator(".navbar-tabs:not(.navbar-tabs-secondary) .nav-link").last
+        last.scroll_into_view_if_needed()
+        expect(last).to_be_in_viewport()
+        last.click(trial=True, timeout=_REACH_MS)

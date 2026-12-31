@@ -1,7 +1,8 @@
 /* Ask pill — fixed column holding receipt + card/button, docked at the right end of the footer row.
    The footer reserves --nlq-dock-width (styles.css), so the pill never covers "Source code",
-   "AGPL-3.0-only" or anything else in it. z-index 40 sits under the modal layer (Tailwind z-50), so
-   a dialog and its backdrop dim the pill instead of the pill floating undimmed above them. */
+   "AGPL-3.0-only" or anything else in it. z-index 40 sits under the dialog layer (.app-modal in
+   styles.css), so a dialog and its backdrop dim the pill instead of the pill floating undimmed above
+   them. */
 .nlq-pill-root {
     position: fixed;
     inset: auto 0 5px 0;
