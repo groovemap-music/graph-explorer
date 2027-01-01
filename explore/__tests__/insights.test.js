@@ -387,6 +387,29 @@ describe('InsightsPanel', () => {
             expect(el.querySelector('.insights-status-dot').className).toContain('healthy');
         });
 
+        it.each(['running', 'kept_previous'])('should treat %s as healthy', status => {
+            const el = document.getElementById('insightsStatus');
+            window.insightsPanel._renderStatus({
+                statuses: [
+                    { insight_type: 'a', status: 'completed', last_computed: '2026-01-01T00:00:00Z' },
+                    { insight_type: 'b', status, last_computed: '2026-01-01T00:00:00Z' },
+                ],
+            });
+            const dot = el.querySelector('.insights-status-dot');
+            expect(dot.className).toContain('healthy');
+            expect(dot.textContent).toBe('All healthy');
+        });
+
+        it.each(['failed', 'interrupted', 'stale'])('should warn when a computation is %s', status => {
+            const el = document.getElementById('insightsStatus');
+            window.insightsPanel._renderStatus({
+                statuses: [{ insight_type: 'a', status, last_computed: '2026-01-01T00:00:00Z' }],
+            });
+            const dot = el.querySelector('.insights-status-dot');
+            expect(dot.className).toContain('warning');
+            expect(dot.textContent).toBe('Issues detected');
+        });
+
         it('should clear element when no statuses', () => {
             const el = document.getElementById('insightsStatus');
             el.textContent = 'old';
