@@ -95,6 +95,20 @@ describe('graph fit', () => {
         expect(graph.container.dataset.graphLayout).toBe('settled');
     });
 
+    it('keeps the zoom chosen with the + and - buttons when the layout settles', () => {
+        for (const choose of ['zoomIn', 'zoomOut']) {
+            graph._drawGraph();
+            graph.simulation.stop();
+            graph._viewMovedByUser = false;
+            graph[choose]();
+            expect(graph._viewMovedByUser).toBe(true);
+            const fit = vi.spyOn(graph, 'fitToView');
+            graph.simulation.on('end')();
+            expect(fit).not.toHaveBeenCalled();
+            fit.mockRestore();
+        }
+    });
+
     it('leaves a view the visitor moved alone when the layout settles', () => {
         graph._drawGraph();
         graph.simulation.stop();
