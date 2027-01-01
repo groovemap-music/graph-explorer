@@ -129,11 +129,15 @@ class GraphVisualization {
         }, options);
     }
 
+    // The buttons zoom through a transition, which has no sourceEvent, so the zoom handler cannot
+    // tell them from a fit. Mark the view as chosen here, as a wheel or drag does.
     zoomIn() {
+        this._viewMovedByUser = true;
         this.svg.transition().duration(300).call(this.zoom.scaleBy, 1.4);
     }
 
     zoomOut() {
+        this._viewMovedByUser = true;
         this.svg.transition().duration(300).call(this.zoom.scaleBy, 0.7);
     }
 
