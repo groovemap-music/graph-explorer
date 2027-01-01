@@ -169,7 +169,10 @@ def test_a_landscape_phone_gives_the_graph_strata_and_atlas_most_of_the_screen(p
 
         _show_pane(page, "genres")
         expect(page.locator("#atlasSummary")).to_contain_text("16 genres, 140 styles, and 78 ghost copies", timeout=15_000)
-        atlas = _box(page, "#genreAtlasMount .atlas-stage")
+        # The summary is written before the renderer module loads; the stage only gets its box once the
+        # renderer has marked it, so wait for that and measure the wrapper the layout gives it.
+        expect(page.locator("#genreAtlasMount .atlas-stage-wrap .strata-stage")).to_be_attached(timeout=15_000)
+        atlas = _box(page, "#genreAtlasMount .atlas-stage-wrap")
         assert atlas["height"] > height / 2, (size, atlas)
         assert atlas["width"] > width / 2, (size, atlas)
         assert atlas["y"] >= header["bottom"] - 1 and atlas["bottom"] <= footer["y"] + 1, (size, atlas, footer)
