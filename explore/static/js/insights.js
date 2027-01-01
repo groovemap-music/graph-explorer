@@ -526,7 +526,10 @@ class InsightsPanel {
             .map(s => new Date(s.last_computed))
             .sort((a, b) => b - a)[0];
 
-        const allHealthy = data.statuses.every(s => s.status === 'completed' || s.status === 'never_run');
+        // analytics-engine answers completed, never_run, running, kept_previous (nothing new, the previous rows
+        // are still served), stale, interrupted and failed. Only the last three need attention.
+        const healthy = ['completed', 'never_run', 'running', 'kept_previous'];
+        const allHealthy = data.statuses.every(s => healthy.includes(s.status));
 
         el.textContent = '';
         const wrapper = document.createElement('div');
