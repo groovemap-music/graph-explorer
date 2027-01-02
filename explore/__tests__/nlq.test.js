@@ -100,7 +100,58 @@ describe('ApiClient NLQ', () => {
             window.apiClient.askNlqStream('test', null, vi.fn(), vi.fn(), onError);
             // Wait for async fetch to complete
             await new Promise(resolve => setTimeout(resolve, 10));
-            expect(onError).toHaveBeenCalledWith(503);
+            expect(onError).toHaveBeenCalledTimes(1);
+            expect(onError.mock.calls[0][0]).toMatchObject({ name: 'ApiError', status: 503, retryAfter: null });
+        });
+
+        describe('refusals', () => {
+            const ask = async (response, auth) => {
+                window.authManager = auth;
+                let sent;
+                vi.stubGlobal('fetch', async (_url, options) => {
+                    sent = options.headers;
+                    return { ok: false, headers: new Headers(response.headers), json: async () => response.body, status: response.status };
+                });
+                const onError = vi.fn();
+                window.apiClient.askNlqStream('test', null, vi.fn(), vi.fn(), onError);
+                await new Promise(resolve => setTimeout(resolve, 10));
+                expect(onError).toHaveBeenCalledTimes(1);
+                return { err: onError.mock.calls[0][0], sent, onError };
+            };
+            const session = (token) => ({
+                isLoggedIn: () => Boolean(token), getToken: () => token, clear: vi.fn(), notify: vi.fn(),
+            });
+            const refused401 = {
+                status: 401, headers: { 'WWW-Authenticate': 'Bearer', 'Retry-After': '60' }, body: { error: 'Log in to ask a new question' },
+            };
+            afterEach(() => { delete window.authManager; });
+
+            it('sends the token of a signed-in visitor, and none for an anonymous one', async () => {
+                expect((await ask(refused401, session('tok'))).sent.Authorization).toBe('Bearer tok');
+                expect((await ask(refused401, session(null))).sent).not.toHaveProperty('Authorization');
+            });
+
+            it('reports a 401 before it ends the stale session', async () => {
+                const auth = session('tok');
+                const { err, onError } = await ask(refused401, auth);
+                expect(err).toMatchObject({ status: 401, retryAfter: null });
+                expect(auth.clear).toHaveBeenCalledTimes(1);
+                expect(auth.notify).toHaveBeenCalledTimes(1);
+                expect(onError.mock.invocationCallOrder[0]).toBeLessThan(auth.clear.mock.invocationCallOrder[0]);
+            });
+
+            it('carries the text and the wait of a 429, and keeps the session', async () => {
+                const auth = session('tok');
+                const { err } = await ask({ status: 429, headers: { 'Retry-After': '7200' }, body: { error: 'which limit' } }, auth);
+                expect(err).toMatchObject({ status: 429, message: 'which limit', retryAfter: 7200 });
+                expect(auth.clear).not.toHaveBeenCalled();
+            });
+
+            it('invents no wait when a 429 gives none it can read', async () => {
+                for (const headers of [{}, { 'Retry-After': '0' }, { 'Retry-After': 'soon' }]) {
+                    expect((await ask({ status: 429, headers, body: null }, session(null))).err.retryAfter).toBeNull();
+                }
+            });
         });
 
         it('should call onError when fetch throws', async () => {
