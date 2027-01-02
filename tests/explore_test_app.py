@@ -4,6 +4,7 @@ import asyncio
 import copy
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -1406,33 +1407,47 @@ def demo(port: int = DEFAULT_DEMO_PORT) -> None:
     tags, the contract-checked proxy). That app's upstream is the mock catalog on another loopback
     port, so no request leaves the machine.
     """
-    with socket.create_server((DEMO_HOST, 0)) as catalog, socket.create_server((DEMO_HOST, port)) as app:
-        catalog_url = f"http://{DEMO_HOST}:{catalog.getsockname()[1]}"
-        app_url = f"http://{DEMO_HOST}:{app.getsockname()[1]}"
-        mock = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "tests.explore_test_app", "--demo-catalog", str(catalog.fileno())],
-            pass_fds=(catalog.fileno(),),
-        )
-        environment = {**os.environ, "API_BASE_URL": catalog_url, "PUBLIC_URL": app_url, "HEALTH_PORT": "0"}
-        real = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "uvicorn", "explore.explore:app", "--fd", str(app.fileno()), "--log-level", "warning"],
-            pass_fds=(app.fileno(),),
-            env=environment,
-        )
-    print(f"GrooveMap Graph Explorer demo (real app and proxy, mock catalog data, any sign-in): {app_url}", flush=True)
+    # SIGTERM's default action ends the process at once, skipping the cleanup below and leaving both
+    # servers running. Raise KeyboardInterrupt for it instead, so it takes the Ctrl-C path. This is
+    # installed before the first child starts, and both children are started inside the try, each
+    # recorded as soon as Popen returns, so a signal between the two starts still stops the first.
+    previous_handler = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    children: list[subprocess.Popen[bytes]] = []
     try:
-        real.wait()
+        with socket.create_server((DEMO_HOST, 0)) as catalog, socket.create_server((DEMO_HOST, port)) as app:
+            catalog_url = f"http://{DEMO_HOST}:{catalog.getsockname()[1]}"
+            app_url = f"http://{DEMO_HOST}:{app.getsockname()[1]}"
+            children.append(
+                subprocess.Popen(  # noqa: S603
+                    [sys.executable, "-m", "tests.explore_test_app", "--demo-catalog", str(catalog.fileno())],
+                    pass_fds=(catalog.fileno(),),
+                )
+            )
+            environment = {**os.environ, "API_BASE_URL": catalog_url, "PUBLIC_URL": app_url, "HEALTH_PORT": "0"}
+            children.append(
+                subprocess.Popen(  # noqa: S603
+                    [sys.executable, "-m", "uvicorn", "explore.explore:app", "--fd", str(app.fileno()), "--log-level", "warning"],
+                    pass_fds=(app.fileno(),),
+                    env=environment,
+                )
+            )
+        print(f"GrooveMap Graph Explorer demo (real app and proxy, mock catalog data, any sign-in): {app_url}", flush=True)
+        children[-1].wait()
     except KeyboardInterrupt:
         pass
     finally:
-        for process in (real, mock):
+        # A second SIGTERM while stopping the children would skip the rest, so ignore it until they are
+        # gone. Each wait is limited to 5 s and then killed.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        for process in reversed(children):
             process.terminate()
-        for process in (real, mock):
+        for process in reversed(children):
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        signal.signal(signal.SIGTERM, previous_handler)
 
 
 if __name__ == "__main__":
