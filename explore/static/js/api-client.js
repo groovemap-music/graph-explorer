@@ -1,9 +1,11 @@
 /** An API answer with an error status, for the calls that reject rather than resolve to a fallback. */
 class ApiError extends Error {
-    constructor(status, message) {
+    constructor(status, message, { retryAfter = null } = {}) {
         super(message);
         this.name = 'ApiError';
         this.status = status;
+        // Seconds the API asked the caller to wait (Retry-After), or null when it did not say.
+        this.retryAfter = retryAfter;
     }
 }
 
@@ -1170,6 +1172,10 @@ class ApiClient {
      * with no result frame wins, so a caller can never be called back twice nor
      * left hanging.
      *
+     * The signed-in visitor's token goes with the question: the API answers a question that is not
+     * in its public cache only for a signed-in caller. It refuses before the stream opens, with a
+     * plain HTTP status, which reaches onError as an `ApiError`.
+     *
      * @param {string} query - Natural language question
      * @param {Object|null} context - Optional context
      * @param {Function} onStatus - Called with status events
@@ -1199,17 +1205,20 @@ class ApiClient {
             closeSession();
             if (onError) onError(err);
         };
+        const headers = { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' };
+        const token = window.authManager?.getToken?.();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
         this._transport.fetch('/api/nlq/query', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'text/event-stream',
-            },
+            headers,
             body: JSON.stringify(body),
             signal: session.signal,
-        }).then(response => {
+        }).then(async response => {
             if (!response.ok) {
-                settleError(response.status);
+                settleError(await this._nlqRefusal(response));
+                // After the caller has its answer: ending the session tells every listener, and the
+                // refusal must already be on screen by then.
+                this._checkAuthResponse(response);
                 return;
             }
             const reader = response.body.getReader();
@@ -1260,6 +1269,23 @@ class ApiClient {
         }).catch(err => {
             settleError(err);
         });
+    }
+
+    /**
+     * The error an Ask request was refused with. A 429's message is the API's own text, which is the
+     * only thing that says which limit was met (see describeRefusal in nlq.js).
+     * @param {Response} response
+     * @returns {Promise<ApiError>}
+     */
+    async _nlqRefusal(response) {
+        let message = `Ask answered ${response.status}`;
+        if (response.status !== 429) return new ApiError(response.status, message);
+        try {
+            const body = await this._transport.readJson(response);
+            if (typeof body?.error === 'string') message = body.error;
+        } catch { /* no readable body: the status alone */ }
+        const wait = response.headers?.get?.('Retry-After') ?? '';
+        return new ApiError(429, message, { retryAfter: /^[1-9]\d*$/.test(wait) ? Number(wait) : null });
     }
 
     cancelNlqStream() {

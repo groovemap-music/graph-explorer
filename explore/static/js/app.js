@@ -732,12 +732,8 @@ class ExploreApp {
             }
         });
 
-        // Login button opens the sign-in modal on a clean login step. This is the
-        // only path that opens it from the navbar, so every opening is reset.
-        document.getElementById('navLoginBtn')?.addEventListener('click', () => {
-            this._resetAuthModal();
-            if (window.Alpine) Alpine.store('modals').authOpen = true;
-        });
+        // Login button opens the sign-in modal on a clean login step.
+        document.getElementById('navLoginBtn')?.addEventListener('click', () => this.openSignIn());
 
         // Password reset flow
         document.getElementById('forgotPasswordLink')?.addEventListener('click', (e) => {
@@ -1011,6 +1007,19 @@ class ExploreApp {
             regIcon.textContent = 'person_add';
             submitBtn.replaceChildren(regIcon, document.createTextNode('Create Account'));
         }
+    }
+
+    /**
+     * Open the sign-in modal on a clean login step. The navbar button and the Ask pill both use it.
+     * `focus` puts the cursor in the email field once the modal is shown, for a caller whose own
+     * control would otherwise keep the focus behind the modal.
+     * @param {{focus?: boolean}} [options]
+     */
+    openSignIn({ focus = false } = {}) {
+        this._resetAuthModal();
+        if (!window.Alpine) return;
+        Alpine.store('modals').authOpen = true;
+        if (focus) Alpine.nextTick(() => document.getElementById('loginEmail')?.focus());
     }
 
     /**

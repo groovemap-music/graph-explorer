@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { initNlq } from '../static/js/nlq.js';
+import { describeRefusal, initNlq } from '../static/js/nlq.js';
 
 function makeApiClient({ enabled = true, suggestions = [], streamMode = 'result', result = null, err = null } = {}) {
     return {
@@ -355,5 +355,213 @@ describe('initNlq orchestrator', () => {
         chips[0].click();
         expect(apiClient.askNlqStream).toHaveBeenCalledTimes(2);
         expect(apiClient.askNlqStream.mock.calls[1][0]).toBe('Who produced Autobahn?');
+    });
+});
+
+// The bodies catalog-api sends (api/routers/nlq.py and its per-minute limiter).
+const USER_LIMIT = "You have asked today's allowance of new questions; try again tomorrow";
+const SHARED_LIMIT = 'The daily question budget is spent; try again tomorrow';
+const MINUTE_LIMIT = 'Rate limit exceeded: 10 per 1 minute';
+
+describe('describeRefusal', () => {
+    it('tells the three limits apart and words the wait', () => {
+        const say = (message, retryAfter = null) => describeRefusal({ status: 429, message, retryAfter }).summary;
+        expect(say(USER_LIMIT, 7200)).toBe('You have reached your daily limit of questions. Try again in about 2 hours.');
+        expect(say(USER_LIMIT, 7201)).toContain('about 3 hours');
+        expect(say(USER_LIMIT, 3599)).toContain('about 1 hour.');
+        expect(say(USER_LIMIT, 61)).toContain('in 2 minutes.');
+        expect(say(SHARED_LIMIT, 60)).toBe('Ask has reached its daily limit of questions for everyone. Try again in 1 minute.');
+        expect(say(MINUTE_LIMIT, 1)).toBe('Too many questions in a short time. Try again in 1 second.');
+        // No Retry-After: no made-up time.
+        expect(say(USER_LIMIT)).toContain('Try again tomorrow.');
+        expect(say('something new')).toBe('Too many questions in a short time. Try again shortly.');
+    });
+
+    it('leaves every other failure alone', () => {
+        for (const err of [{ status: 503 }, { status: 403 }, new Error('stream error'), null]) expect(describeRefusal(err)).toBeNull();
+    });
+});
+
+describe('a refused question', () => {
+    const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+    const input = () => q('nlq-pill-input');
+    const live = () => q('nlq-pill-live').textContent;
+    let auth;
+    let app;
+    let apiClient;
+    let request;
+
+    function makeAuth(token) {
+        const change = [];
+        const account = [];
+        return {
+            getToken: () => token,
+            onChange: (fn) => change.push(fn),
+            onAccountChange: (fn) => account.push(fn),
+            become(next) {
+                const previousToken = token;
+                token = next;
+                account.forEach((fn) => fn({ previousToken, token }));
+                change.forEach((fn) => fn(Boolean(token)));
+            },
+        };
+    }
+
+    async function start(token = null) {
+        auth = makeAuth(token);
+        app = { ...makeApp(), openSignIn: vi.fn() };
+        apiClient = makeApiClient();
+        apiClient.cancelNlqStream = vi.fn();
+        apiClient.askNlqStream.mockImplementation((query, _ctx, _status, result, error, actions) => {
+            request = { query, result, error, actions };
+        });
+        initNlq({ app, apiClient, auth, mountId: 'nlqPillMount' });
+        await flush();
+    }
+
+    beforeEach(() => {
+        document.body.replaceChildren();
+        const mount = document.createElement('div');
+        mount.id = 'nlqPillMount';
+        document.body.appendChild(mount);
+        localStorage.clear();
+    });
+
+    it('offers an anonymous visitor the login, keeps the question and announces why', async () => {
+        await start();
+        openAndSubmit('who produced Autobahn?');
+        expect(live()).toBe('');
+        request.error({ status: 401 });
+
+        expect(q('nlq-pill-answer').dataset.kind).toBe('login');
+        expect(q('nlq-pill-answer').textContent).toContain('Log in to ask');
+        expect(live()).toContain('Log in to ask');
+        expect(input().value).toBe('who produced Autobahn?');
+        expect(q('nlq-answer-login').tagName).toBe('BUTTON');
+        q('nlq-answer-login').click();
+        expect(app.openSignIn).toHaveBeenCalledWith({ focus: true });
+    });
+
+    it('after the login says so, sends nothing by itself, and a repeat works', async () => {
+        await start();
+        openAndSubmit('who produced Autobahn?');
+        request.error({ status: 401 });
+        auth.become('tok');
+
+        expect(q('nlq-pill-answer').dataset.kind).toBe('ready');
+        expect(q('nlq-answer-login')).toBeNull();
+        expect(live()).toContain('You are logged in');
+        expect(input().value).toBe('who produced Autobahn?');
+        expect(apiClient.askNlqStream).toHaveBeenCalledTimes(1);
+
+        input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(request.query).toBe('who produced Autobahn?');
+        request.result({ summary: 'Conny Plank', entities: [], actions: [] });
+        expect(q('nlq-pill-answer').textContent).toContain('Conny Plank');
+        expect(q('nlq-pill-answer').dataset.kind).toBeUndefined();
+        expect(input().value).toBe('');
+    });
+
+    it('ends in one state when the 401 also ends the session', async () => {
+        await start('stale');
+        openAndSubmit('mine?');
+        request.error({ status: 401 });
+        auth.become(null);
+
+        expect(q('nlq-pill-answer').textContent).toContain('Your session has ended');
+        expect(document.querySelectorAll('[data-testid="nlq-answer-login"]')).toHaveLength(1);
+        expect(input().value).toBe('mine?');
+        expect(apiClient.cancelNlqStream).not.toHaveBeenCalled();
+    });
+
+    it('does not ask for a login that happened while the question was in flight', async () => {
+        await start();
+        openAndSubmit('who?');
+        auth.become('tok');
+        request.error({ status: 401 });
+        expect(q('nlq-pill-answer').dataset.kind).toBe('ready');
+    });
+
+    it('keeps the question of a refused follow-up, and shows a limit with no login button', async () => {
+        await start('tok');
+        openAndSubmit('first');
+        request.actions([{ type: 'suggest_followups', queries: ['and then?'] }]);
+        request.result({ summary: 'answer', entities: [], actions: [] });
+        q('nlq-followup-chip').click();
+        request.error({ status: 429, message: USER_LIMIT, retryAfter: 7200 });
+        expect(q('nlq-pill-answer').dataset.kind).toBe('limit');
+        expect(q('nlq-pill-answer').textContent).not.toContain("today's allowance");
+        expect(q('nlq-answer-login')).toBeNull();
+        expect(input().value).toBe('and then?');
+    });
+
+    it('keeps the question when the card is closed, and through a login while it is closed', async () => {
+        await start();
+        openAndSubmit('who?');
+        request.error({ status: 401 });
+        q('nlq-pill-close').click();
+        expect(q('nlq-pill-receipt').textContent).toContain('not answered:');
+        q('nlq-pill-collapsed').click();
+        expect(q('nlq-answer-login')).not.toBeNull();
+        expect(input().value).toBe('who?');
+
+        q('nlq-pill-close').click();
+        auth.become('tok');
+        expect(q('nlq-pill-expanded')).toBeNull();
+        expect(q('nlq-pill-receipt')).toBeNull();
+        q('nlq-pill-collapsed').click();
+        expect(input().value).toBe('who?');
+    });
+
+    it('takes the focus from the sign-in modal after a login, and from nothing else', async () => {
+        const modal = document.createElement('div');
+        modal.id = 'authModal';
+        const field = document.createElement('input');
+        document.body.append(modal, field);
+        modal.appendChild(document.createElement('input'));
+        await start();
+        openAndSubmit('who?');
+        request.error({ status: 401 });
+        modal.firstChild.focus();
+        auth.become('tok');
+        expect(document.activeElement).toBe(input());
+
+        field.focus();
+        auth.become(null);
+        expect(q('nlq-pill-answer').dataset.kind).toBe('login');
+        expect(document.activeElement).toBe(field);
+    });
+
+    it('drops an answer, and gives back a question in flight, when its account goes', async () => {
+        await start('tok');
+        openAndSubmit('what do I own?');
+        request.result({ summary: 'Your 12 records', entities: [], actions: [] });
+        input().value = 'and what else?';
+        input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        const late = request;
+        auth.become(null);
+        expect(apiClient.cancelNlqStream).toHaveBeenCalledTimes(1);
+        expect(q('nlq-pill-answer').dataset.kind).toBe('login');
+        expect(input().value).toBe('and what else?');
+        late.actions([{ type: 'switch_pane', pane: 'trends' }]);
+        late.result({ summary: 'Your 13 records', entities: [], actions: [] });
+        late.error(new Error('aborted'));
+        expect(document.body.textContent).not.toContain('records');
+        expect(app._switchPane).not.toHaveBeenCalled();
+
+        auth.become('tok');
+        input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        request.result({ summary: 'Your 14 records', entities: [], actions: [] });
+        auth.become(null);
+        expect(document.body.textContent).not.toContain('records');
+    });
+
+    it('keeps today\'s message for any other failure', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await start('tok');
+        openAndSubmit('who?');
+        request.error({ status: 503 });
+        expect(q('nlq-pill-answer').textContent).toContain('Request failed — please try again.');
+        expect(q('nlq-pill-answer').dataset.kind).toBeUndefined();
     });
 });

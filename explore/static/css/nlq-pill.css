@@ -316,6 +316,33 @@
 }
 .nlq-answer-btn:hover { background: color-mix(in srgb, var(--cyan-500) 12%, transparent); }
 
+/* A refused question: why, and for a missing login the way to fix it. */
+.nlq-refusal-text { margin: 0; color: var(--text-high); font-size: 13px; overflow-wrap: anywhere; }
+.nlq-login-btn {
+    align-self: flex-start;
+    /* Room for the focus ring, which the scrolling card body would cut off. */
+    margin: 4px;
+    min-height: 36px;
+    padding: 8px 18px;
+    border: none;
+    border-radius: 999px;
+    background: var(--cyan-500);
+    color: var(--on-accent);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* Read by screen readers only. */
+.nlq-pill-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .nlq-entity-link {
     color: var(--cyan-500);
     text-decoration: underline;

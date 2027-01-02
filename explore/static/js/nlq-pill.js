@@ -27,6 +27,7 @@ export class NlqPill {
         onSubmit = null,
         onUndo = null,
         onEntityClick = null,
+        onLogin = null,
     } = {}) {
         this.mountId = mountId;
         this.fetchSuggestions = fetchSuggestions;
@@ -34,6 +35,7 @@ export class NlqPill {
         this.onSubmit = onSubmit;
         this.onUndo = onUndo;
         this.onEntityClick = onEntityClick;
+        this.onLogin = onLogin;
         this.state = 'collapsed';
         this.root = null;
         this._lastAnswer = null;
@@ -41,6 +43,13 @@ export class NlqPill {
         // Follow-up questions the answer's suggest_followups action offered. Actions are applied
         // before the answer arrives, so they wait here until setAnswer shows them.
         this._pendingFollowups = [];
+        // The question in flight, or null.
+        this.pendingQuestion = null;
+    }
+
+    /** Which refusal is shown in place of an answer: 'login', 'ready', 'limit', or null. */
+    get refusalKind() {
+        return this._lastAnswer?.kind ?? null;
     }
 
     mount() {
@@ -48,6 +57,13 @@ export class NlqPill {
         if (!mount) return;
         this.root = document.createElement('div');
         this.root.className = 'nlq-pill-root';
+        // Stays in the page while the card is redrawn around it: a screen reader announces a change
+        // to a live region, not a region that appears with its text already in it.
+        this._live = document.createElement('div');
+        this._live.className = 'nlq-pill-live';
+        this._live.setAttribute('role', 'status');
+        this._live.setAttribute('data-testid', 'nlq-pill-live');
+        this.root.appendChild(this._live);
         mount.appendChild(this.root);
         this._followVisualViewport();
         this._render();
@@ -100,6 +116,11 @@ export class NlqPill {
         if (this.state === 'expanded' || this.state === 'loading' || this.state === 'answered') {
             return;
         }
+        if (this.refusalKind === 'login') {
+            // Still waiting on a login: say so, rather than show the question with no reason.
+            this.reopenLastAnswer();
+            return;
+        }
         this.state = 'expanded';
         this._render();
         this._focusInput();
@@ -108,7 +129,8 @@ export class NlqPill {
     collapse() {
         if (this.state === 'collapsed') return;
         this.state = 'collapsed';
-        this._pendingInputValue = '';
+        // A refused question was never answered, so closing the card does not throw it away.
+        if (!this.refusalKind) this._pendingInputValue = '';
         this._render();
     }
 
@@ -124,9 +146,12 @@ export class NlqPill {
             .slice(0, FOLLOWUPS_MAX);
     }
 
-    setLoading() {
+    /** Show that `question` is being answered. Returns its id, for isWaitingFor. */
+    setLoading(question = null) {
         // An update for the answer before this one must never land on a newer question.
         this._answerId = (this._answerId || 0) + 1;
+        this.pendingQuestion = question;
+        this._announce('');
         this._pendingFollowups = [];
         if (this.state === 'collapsed') {
             this.state = 'expanded';
@@ -134,14 +159,54 @@ export class NlqPill {
         this.state = 'loading';
         this._render();
         this._focusInput();
+        return this._answerId;
+    }
+
+    /** False once the question with this id has an answer, was refused, or was given back. */
+    isWaitingFor(id) {
+        return id === this._answerId;
+    }
+
+    /**
+     * Show why a question was refused, in place of an answer. The question goes back into the input
+     * unless something newer was typed there. `kind` 'login' adds a button that opens sign-in.
+     */
+    setRefusal({ kind, summary, question = '' }) {
+        if (!this._pendingInputValue) this._pendingInputValue = question;
+        this.setAnswer({ summary, kind });
+        this._announce(summary);
+    }
+
+    /**
+     * The visitor signed in, or out again, while a refused question waits. An open card says so; a
+     * closed one only drops the refusal, and the question is in the input when it is opened.
+     */
+    updateLogin({ kind, summary }) {
+        if (this.state !== 'answered') {
+            this._lastAnswer = null;
+            this._render();
+            return;
+        }
+        const active = document.activeElement;
+        // Take the focus back from the sign-in modal, which is closing, but not from anything else.
+        const takeFocus = !active || active === document.body || this.root?.contains(active) || Boolean(active.closest('#authModal'));
+        this._lastAnswer = { ...this._lastAnswer, kind, summary };
+        this._render();
+        if (takeFocus) this._focusInput();
+        this._announce(summary);
+    }
+
+    _announce(text) {
+        if (this._live) this._live.textContent = text;
     }
 
     /**
      * Show an answer. `pendingActions` are actions still waiting on their result: they read as in
      * progress. Returns the answer's id, for updateActions.
      */
-    setAnswer({ summary = '', entities = [], appliedActions = [], skipped = 0, failed = [], pendingActions = [], isError = false } = {}) {
+    setAnswer({ summary = '', entities = [], appliedActions = [], skipped = 0, failed = [], pendingActions = [], isError = false, kind = null } = {}) {
         this._answerId = (this._answerId || 0) + 1;
+        this.pendingQuestion = null;
         this._lastAnswer = {
             pendingActions: pendingActions || [],
             summary: summary || '',
@@ -151,6 +216,7 @@ export class NlqPill {
             failed: failed || [],
             followups: this._pendingFollowups,
             isError: Boolean(isError),
+            kind,
         };
         this._pendingFollowups = [];
         this.state = 'answered';
@@ -172,6 +238,7 @@ export class NlqPill {
     }
 
     clearAnswer() {
+        if (this.refusalKind) this._pendingInputValue = '';
         this._lastAnswer = null;
         if (this.state === 'answered') {
             this.state = 'collapsed';
@@ -197,7 +264,9 @@ export class NlqPill {
 
     _render() {
         if (!this.root) return;
-        while (this.root.firstChild) this.root.removeChild(this.root.firstChild);
+        for (const child of [...this.root.children]) {
+            if (child !== this._live) child.remove();
+        }
         if (this.state === 'collapsed') {
             this._renderCollapsed();
         } else {
@@ -251,7 +320,7 @@ export class NlqPill {
         body.setAttribute('data-testid', 'nlq-pill-receipt-open');
         const label = document.createElement('span');
         label.className = 'nlq-pill-receipt-label';
-        label.textContent = 'last answer:';
+        label.textContent = this.refusalKind ? 'not answered:' : 'last answer:';
         const text = document.createElement('span');
         text.className = 'nlq-pill-receipt-text';
         text.textContent = this._truncateSummary(this._lastAnswer.summary);
@@ -377,6 +446,11 @@ export class NlqPill {
         slot.setAttribute('data-testid', 'nlq-pill-answer');
         slot.className = 'nlq-answer-slot';
         if (answer.isError) slot.classList.add('nlq-answer-slot--error');
+        if (answer.kind) {
+            this._renderRefusal(slot, answer);
+            container.appendChild(slot);
+            return;
+        }
 
         const summaryEl = document.createElement('div');
         summaryEl.className = 'nlq-answer-summary';
@@ -417,6 +491,22 @@ export class NlqPill {
 
         slot.appendChild(footer);
         container.appendChild(slot);
+    }
+
+    _renderRefusal(slot, { kind, summary }) {
+        slot.dataset.kind = kind;
+        const text = document.createElement('p');
+        text.className = 'nlq-refusal-text';
+        text.textContent = summary;
+        slot.appendChild(text);
+        if (kind !== 'login' || !this.onLogin) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'nlq-login-btn';
+        button.setAttribute('data-testid', 'nlq-answer-login');
+        button.textContent = 'Log in to ask';
+        button.addEventListener('click', () => this.onLogin());
+        slot.appendChild(button);
     }
 
     _buildFollowups(queries) {
