@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -67,6 +69,108 @@ def demo_url() -> Generator[str]:
     finally:
         proc.terminate()
         proc.wait(timeout=15)
+
+
+def _children(pid: int) -> list[int]:
+    found = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    return [int(line) for line in found.stdout.split()]
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _wait_gone(pids: list[int]) -> None:
+    for pid in pids:
+        for _ in range(100):
+            if not _alive(pid):
+                break
+            time.sleep(0.1)
+        assert not _alive(pid), f"child {pid} outlived the demo"
+
+
+def _reap(proc: subprocess.Popen[bytes], children: list[int]) -> None:
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait()
+    for child in children:
+        if _alive(child):
+            os.kill(child, signal.SIGKILL)
+
+
+def test_terminating_the_demo_stops_both_of_its_servers(tmp_path: Path) -> None:
+    """SIGTERM (what a fixture, a supervisor or `kill` sends) must not orphan the mock catalog and the app."""
+    # The demo's output goes to a file, not a pipe: a child left behind would otherwise hold a pipe open and hang the test.
+    output = tmp_path / "demo.out"
+    port = _free_port()
+    with output.open("wb") as stdout:
+        proc = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "tests.explore_test_app", "--demo", str(port)],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=subprocess.DEVNULL,
+        )
+    children: list[int] = []
+    try:
+        deadline = time.monotonic() + 60
+        # The demo prints its URL only after it has started both servers.
+        while f"http://{DEMO_HOST}:{port}" not in output.read_text():
+            assert proc.poll() is None, "the demo exited before it printed its URL"
+            assert time.monotonic() < deadline, "the demo never printed its URL"
+            time.sleep(0.1)
+        children = _children(proc.pid)
+        assert len(children) == 2
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+        _wait_gone(children)
+    finally:
+        _reap(proc, children)
+
+
+_SIGTERM_BETWEEN_STARTS = """
+import os, signal, subprocess, sys
+from tests import explore_test_app
+
+real_popen = subprocess.Popen
+started = 0
+
+def popen(*args, **kwargs):
+    global started
+    started += 1
+    if started == 2:
+        os.kill(os.getpid(), signal.SIGTERM)  # the second server is about to start
+    child = real_popen(*args, **kwargs)
+    with open(sys.argv[1], "w") as pidfile:
+        pidfile.write(str(child.pid))
+    return child
+
+subprocess.Popen = popen
+explore_test_app.demo(0)
+"""
+
+
+def test_a_signal_between_the_two_starts_still_stops_the_first_server(tmp_path: Path) -> None:
+    pidfile = tmp_path / "first.pid"
+    proc = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", _SIGTERM_BETWEEN_STARTS, str(pidfile)],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    children: list[int] = []
+    try:
+        proc.wait(timeout=60)
+        assert pidfile.exists(), "the first server never started"
+        children = [int(pidfile.read_text())]
+        _wait_gone(children)
+    finally:
+        _reap(proc, children)
 
 
 def test_demo_serves_the_page_through_the_real_app(demo_url: str) -> None:
